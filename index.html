@@ -1,0 +1,1639 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Mini MMO Co-op 2P Party - Ilha dos 5 Biomas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #071322;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .panel {
+      background: rgba(10, 18, 34, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+    }
+    .btn-game {
+      background: linear-gradient(180deg, #334155 0%, #172033 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      transition: transform 0.08s ease, filter 0.15s ease;
+    }
+    .btn-game:active {
+      transform: scale(0.94);
+    }
+    .safe-bottom {
+      bottom: calc(1.1rem + env(safe-area-inset-bottom, 0px));
+    }
+    .rarity-comum { color: #e2e8f0; border-color: #64748b; }
+    .rarity-incomum { color: #4ade80; border-color: #22c55e; }
+    .rarity-raro { color: #60a5fa; border-color: #3b82f6; }
+    .rarity-epico { color: #c084fc; border-color: #a855f7; }
+    .rarity-mitico { color: #fbbf24; border-color: #f59e0b; box-shadow: 0 0 14px rgba(245, 158, 11, 0.26); }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HUD Superior Esquerdo -->
+  <div class="fixed top-3 left-3 z-20 flex flex-col gap-1.5 max-w-[184px] sm:max-w-[290px]">
+    <div class="panel rounded-xl p-2 sm:p-2.5">
+      <div class="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-extrabold">
+        <span id="hud-class-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 truncate">Guerreiro</span>
+        <span id="hud-level" class="text-white shrink-0">Nv. 1</span>
+        <span id="hud-gold" class="text-amber-300 shrink-0">75g</span>
+      </div>
+      <div class="mt-1.5 space-y-1">
+        <div>
+          <div class="flex justify-between text-[9px] sm:text-[10px] text-slate-300 font-semibold">
+            <span>HP</span>
+            <span id="hud-hp-text">180/180</span>
+          </div>
+          <div class="h-1.5 sm:h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div id="hud-hp-bar" class="h-full bg-emerald-500 transition-all duration-150" style="width:100%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-[9px] sm:text-[10px] text-slate-300 font-semibold">
+            <span>XP</span>
+            <span id="hud-xp-text">0/50</span>
+          </div>
+          <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div id="hud-xp-bar" class="h-full bg-sky-400 transition-all duration-150" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-1.5 flex items-center justify-between gap-1 text-[9px] sm:text-[10px]">
+        <span id="hud-area-badge" class="font-bold text-emerald-300 truncate">Vila Costeira • Seguro</span>
+        <button id="btn-coop-hud" class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/40 font-extrabold shrink-0">2P: Solo</button>
+      </div>
+      <div id="hud-boosts" class="mt-1 flex flex-wrap gap-1 text-[9px]"></div>
+    </div>
+
+    <div class="panel rounded-xl px-2 py-1.5 text-[10px] sm:text-[11px]">
+      <div class="flex items-center justify-between gap-1 font-bold text-amber-300">
+        <span>Missão</span>
+        <span id="quest-reward" class="truncate">Costeira: 0/6</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD Superior Direito: Minimapa Local (Radar) + Menu ⋮ -->
+  <div class="fixed top-3 right-3 z-40 flex flex-col items-end gap-1.5">
+    <div class="flex items-start gap-1.5 sm:gap-2">
+      <div class="relative">
+        <canvas id="minimap" width="136" height="96" title="Clique para ver o mapa inteiro" class="panel rounded-xl w-[108px] h-[74px] sm:w-[144px] sm:h-[100px] cursor-pointer"></canvas>
+        <span class="pointer-events-none absolute bottom-1 right-1.5 text-[8px] font-extrabold text-slate-200/85 bg-slate-950/70 px-1 rounded">MAPA</span>
+      </div>
+      <button id="btn-menu" aria-label="Menu" class="btn-game w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-base sm:text-lg font-black text-amber-300 flex items-center justify-center shrink-0">⋮</button>
+    </div>
+    <div id="more-menu" class="hidden panel rounded-2xl p-1 w-44 max-h-[42vh] overflow-y-auto flex flex-col gap-1 shadow-2xl z-40">
+      <button id="btn-coop" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-indigo-300 text-left">Party 2P (Online)</button>
+      <button id="btn-bots" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-purple-300 text-left">Bots &amp; Zonas</button>
+      <button id="btn-travel" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-cyan-300 text-left">Mapa da Ilha</button>
+      <button id="btn-bag" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-left">Mochila</button>
+      <button id="btn-shop" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-amber-300 text-left">Loja / Boosts</button>
+      <button id="btn-forge" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-orange-300 text-left">Forja &amp; Criar</button>
+      <button id="btn-class" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-sky-300 text-left">Classes</button>
+      <button id="btn-sound" class="btn-game px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-left">Som: ON</button>
+    </div>
+  </div>
+
+  <!-- Feed de Drops & Loot Compartilhado -->
+  <div id="drop-feed" class="fixed bottom-36 left-3 z-20 flex flex-col gap-1 pointer-events-none max-w-[245px]"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 panel px-3.5 py-1.5 rounded-full text-xs font-bold opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap"></div>
+
+  <!-- Botão de Interação na Vila -->
+  <button id="btn-interact" class="btn-game hidden fixed bottom-36 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full text-xs font-black text-amber-200 border-amber-400/50 bg-amber-950/90 whitespace-nowrap">
+    F • Interagir
+  </button>
+
+  <!-- Analógico Virtual -->
+  <div id="joy-zone" class="fixed safe-bottom left-4 sm:left-6 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full panel flex items-center justify-center">
+    <div id="joy-knob" class="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-200/85 border-2 border-white/75 shadow-lg"></div>
+  </div>
+
+  <!-- Botões de Ação -->
+  <div class="fixed safe-bottom right-3 sm:right-6 z-20 flex flex-col items-end gap-1.5">
+    <div class="flex items-center gap-1.5">
+      <button id="btn-auto" class="btn-game px-2.5 py-1.5 rounded-full text-[10px] font-extrabold text-emerald-300">AUTO ATK</button>
+      <button id="btn-potion" class="btn-game w-10 h-10 sm:w-11 sm:h-11 rounded-full text-[10px] font-extrabold text-rose-300 flex flex-col items-center justify-center leading-tight">
+        <span>HP</span>
+        <span id="hud-potions">5</span>
+      </button>
+      <button id="btn-dash" class="btn-game w-10 h-10 sm:w-11 sm:h-11 rounded-full text-[9px] sm:text-[10px] font-extrabold text-cyan-300">DASH</button>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button id="btn-skill1" class="btn-game w-11 h-11 sm:w-12 sm:h-12 rounded-full text-[10px] font-extrabold text-purple-300">Q</button>
+      <button id="btn-skill2" class="btn-game w-11 h-11 sm:w-12 sm:h-12 rounded-full text-[10px] font-extrabold text-amber-300">E</button>
+      <button id="btn-attack" class="btn-game w-14 h-14 sm:w-16 sm:h-16 rounded-full text-xs font-black text-white bg-rose-600/85 border-rose-300/40">ATK</button>
+    </div>
+  </div>
+
+  <!-- Modal Co-op 2P Party (PeerJS / WebRTC) -->
+  <div id="modal-coop" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-md overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm text-indigo-300">Party 2P • Loot &amp; XP Compartilhados</h2>
+        <button data-close="modal-coop" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold">Fechar</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-300">Status</span>
+            <span id="coop-status" class="font-extrabold text-amber-300">Offline (Solo)</span>
+          </div>
+          <div class="text-[11px] text-slate-400">
+            Em Party: <b>XP, Gold, Materiais e Equipamentos</b> são compartilhados entre Host e Cliente ao derrotar mobs e bosses (respeitando os boosts ativos de cada um).
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-[11px] font-bold text-slate-300">Seu Nome na Party</label>
+          <input id="coop-name" type="text" maxlength="16" value="Jogador" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400" />
+        </div>
+
+        <div class="grid grid-cols-1 gap-2">
+          <button id="btn-coop-create" class="btn-game w-full py-2.5 rounded-xl font-extrabold text-emerald-300">Criar Sala (Ser Host)</button>
+          <div id="coop-room-box" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 p-2.5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[10px] text-emerald-300 font-bold">Código da Sala</div>
+              <div id="coop-room-code" class="text-sm font-black tracking-wider text-white truncate">----</div>
+            </div>
+            <button id="btn-coop-copy" class="btn-game px-3 py-1.5 rounded-lg text-[11px] font-bold text-amber-300 shrink-0">Copiar</button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-800 space-y-2">
+          <label class="block text-[11px] font-bold text-slate-300">Entrar na Sala do Seu Irmão</label>
+          <div class="flex gap-2">
+            <input id="coop-join-code" type="text" placeholder="Ex: MMO-AB12" class="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white uppercase outline-none focus:border-cyan-400" />
+            <button id="btn-coop-join" class="btn-game px-4 py-2 rounded-xl font-extrabold text-cyan-300 shrink-0">Entrar</button>
+          </div>
+        </div>
+
+        <button id="btn-coop-disconnect" class="btn-game w-full py-2 rounded-xl font-bold text-rose-300">Desconectar / Voltar Solo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Mapa da Ilha Inteira & Viagem Rápida -->
+  <div id="modal-travel" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-lg overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm text-cyan-300">Mapa da Ilha Inteira • Viagem Rápida</h2>
+        <button data-close="modal-travel" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold">Fechar</button>
+      </div>
+      <div class="p-4 space-y-2.5 text-xs">
+        <canvas id="world-travel-map" width="460" height="260" class="w-full rounded-xl border border-slate-700 cursor-pointer bg-slate-900"></canvas>
+        <div id="travel-list" class="grid grid-cols-1 gap-1.5 max-h-44 overflow-y-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Mochila -->
+  <div id="modal-bag" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm truncate">Mochila &amp; Materiais</h2>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-auto-equip" class="btn-game px-2 py-1 rounded-lg text-[10px] font-bold text-emerald-300">Auto-Equip: ON</button>
+          <button id="btn-sell-trash" class="btn-game px-2 py-1 rounded-lg text-[10px] font-bold text-amber-300">Vender Comuns</button>
+          <button data-close="modal-bag" class="btn-game px-2 py-1 rounded-lg text-[10px] font-bold">Fechar</button>
+        </div>
+      </div>
+      <div id="bag-stats" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 px-4 py-2 bg-slate-900/70 text-[11px] border-b border-slate-800"></div>
+      <div class="p-4 overflow-y-auto space-y-3">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold text-slate-400">Equipados &amp; Presets</span>
+            <div class="flex gap-1">
+              <button id="btn-save-p1" class="btn-game px-2 py-0.5 rounded text-[10px] font-bold">S1</button>
+              <button id="btn-load-p1" class="btn-game px-2 py-0.5 rounded text-[10px] font-bold text-sky-300">Usar 1</button>
+              <button id="btn-save-p2" class="btn-game px-2 py-0.5 rounded text-[10px] font-bold">S2</button>
+              <button id="btn-load-p2" class="btn-game px-2 py-0.5 rounded text-[10px] font-bold text-sky-300">Usar 2</button>
+            </div>
+          </div>
+          <div id="equip-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+        </div>
+        <div>
+          <div class="text-[11px] font-bold text-slate-400 mb-1.5">Itens na Mochila</div>
+          <div id="bag-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+        <div>
+          <div class="text-[11px] font-bold text-amber-300 mb-1.5">Materiais de Monstros</div>
+          <div id="bag-materials" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Loja -->
+  <div id="modal-shop" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-700/70">
+        <div class="flex items-center gap-2 min-w-0">
+          <h2 class="font-extrabold text-sm text-amber-300 truncate">Loja da Vila</h2>
+          <span id="shop-gold" class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[11px] font-extrabold text-amber-200 shrink-0">75g</span>
+        </div>
+        <button data-close="modal-shop" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0">Fechar</button>
+      </div>
+      <div class="flex gap-2 px-4 pt-3 pb-2 border-b border-slate-800/70">
+        <button id="shop-tab-buy" class="btn-game px-3 py-1.5 rounded-xl text-xs font-extrabold text-amber-300">Comprar</button>
+        <button id="shop-tab-sell" class="btn-game px-3 py-1.5 rounded-xl text-xs font-bold text-slate-300">Vender Materiais</button>
+      </div>
+      <div id="shop-list" class="p-4 overflow-y-auto space-y-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal Classes -->
+  <div id="modal-class" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-md overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm text-sky-300">Escolher Classe</h2>
+        <button data-close="modal-class" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold">Fechar</button>
+      </div>
+      <div id="class-list" class="p-4 space-y-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal Forja & Artesanato -->
+  <div id="modal-forge" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-lg max-h-[84vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm text-emerald-300">Forja &amp; Artesanato</h2>
+        <button data-close="modal-forge" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold">Fechar</button>
+      </div>
+      <div class="flex gap-2 px-4 pt-3 pb-2 border-b border-slate-800/70">
+        <button id="forge-tab-upgrade" class="btn-game px-3 py-1.5 rounded-xl text-xs font-extrabold text-emerald-300">Aprimorar (+)</button>
+        <button id="forge-tab-craft" class="btn-game px-3 py-1.5 rounded-xl text-xs font-bold text-slate-300">Criar (Artesanato)</button>
+      </div>
+      <div id="forge-list" class="p-4 overflow-y-auto space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal Bots & Zonas -->
+  <div id="modal-bots" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="panel rounded-2xl w-full max-w-lg max-h-[84vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/70">
+        <h2 class="font-extrabold text-sm text-purple-300">Bots de Caça &amp; Radar</h2>
+        <button data-close="modal-bots" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold">Fechar</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <div class="flex items-center justify-between rounded-xl bg-slate-900/80 border border-slate-700/70 p-3">
+          <div>
+            <div class="font-bold text-emerald-300">Auto-Caça Inteligente</div>
+            <div class="text-[11px] text-slate-300">Evita bosses, respeita pontes e níveis, bebe poção &lt;45% HP.</div>
+          </div>
+          <button id="btn-bots-auto" class="btn-game px-3 py-1.5 rounded-lg font-extrabold text-emerald-300">Ativar</button>
+        </div>
+        <div id="bots-list" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fallback visível de erro -->
+  <div id="fatal-error" class="hidden fixed inset-0 z-50 bg-slate-950/95 p-6 flex flex-col items-center justify-center text-center gap-3">
+    <h2 class="text-rose-400 font-bold text-base">Ops! Algo travou no jogo</h2>
+    <pre id="fatal-error-text" class="text-xs text-slate-300 bg-slate-900 p-3 rounded-xl max-w-lg overflow-auto text-left"></pre>
+    <button id="btn-reload-safe" class="btn-game px-4 py-2 rounded-xl text-xs font-bold text-amber-300">Recarregar</button>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d');
+      const minimap = document.getElementById('minimap');
+      const mctx = minimap.getContext('2d');
+
+      const WORLD_W = 5400;
+      const WORLD_H = 3400;
+      const SAVE_KEY = 'mini_mmo_coop_party_v1';
+
+      let audioCtx = null;
+      let soundOn = true;
+      function playTone(freq, dur, type = 'triangle', vol = 0.04) {
+        if (!soundOn) return;
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type; osc.frequency.value = freq; gain.gain.value = vol;
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(); osc.stop(audioCtx.currentTime + dur);
+        } catch (_e) {}
+      }
+
+      const CLASSES = {
+        guerreiro: { name: 'Guerreiro', color: '#f59e0b', cloak: '#991b1b', hp: 180, atk: 20, def: 12, spd: 220, range: 78, projectile: false },
+        arqueiro: { name: 'Arqueiro', color: '#22c55e', cloak: '#14532d', hp: 140, atk: 24, def: 8, spd: 250, range: 280, projectile: true },
+        mago: { name: 'Mago', color: '#38bdf8', cloak: '#1e3a8a', hp: 125, atk: 29, def: 7, spd: 215, range: 260, projectile: true }
+      };
+
+      const ZONES = [
+        {
+          id: 'costa', name: 'Vila Costeira', rangeTxt: 'Nv. 1-15', reqLevel: 1, biome: 'costa',
+          x: 920, y: 1800, r: 520, safeCenter: { x: 760, y: 1800, r: 215 },
+          mob: { key: 'caranguejo', label: 'Caranguejo', level: 3, hp: 160, atk: 14, spd: 112, xp: 24, gold: 12, color: '#e11d48' },
+          altMob: { key: 'rato', label: 'Rato', level: 7, hp: 230, atk: 20, spd: 142, xp: 34, gold: 18, color: '#94a3b8' },
+          boss: { name: 'Capitão Pinça-Dourada', level: 15, hp: 11500, atk: 155, spd: 168, xp: 380, gold: 260, color: '#ea580c', rarity: 'epico', x: 1240, y: 1540, r: 155 }
+        },
+        {
+          id: 'floresta', name: 'Floresta Sombria', rangeTxt: 'Nv. 16-35', reqLevel: 16, biome: 'floresta',
+          x: 2060, y: 1100, r: 500,
+          mob: { key: 'lobo', label: 'Lobo Cinza', level: 20, hp: 560, atk: 44, spd: 175, xp: 65, gold: 32, color: '#64748b' },
+          altMob: { key: 'cobra', label: 'Víbora', level: 27, hp: 720, atk: 58, spd: 162, xp: 85, gold: 44, color: '#16a34a' },
+          boss: { name: 'Ent Ancião Corrompido', level: 35, hp: 29500, atk: 260, spd: 152, xp: 820, gold: 520, color: '#15803d', rarity: 'epico', x: 2360, y: 840, r: 165 }
+        },
+        {
+          id: 'deserto', name: 'Deserto', rangeTxt: 'Nv. 36-60', reqLevel: 36, biome: 'deserto',
+          x: 2820, y: 2360, r: 510,
+          mob: { key: 'escorpiao', label: 'Escorpião', level: 42, hp: 1450, atk: 96, spd: 182, xp: 145, gold: 74, color: '#d97706' },
+          altMob: { key: 'javali', label: 'Javali Dourado', level: 52, hp: 1850, atk: 120, spd: 168, xp: 190, gold: 98, color: '#92400e' },
+          boss: { name: 'Faraó Sem-Nome', level: 60, hp: 58000, atk: 380, spd: 192, xp: 1500, gold: 920, color: '#eab308', rarity: 'mitico', x: 3140, y: 2620, r: 170 }
+        },
+        {
+          id: 'gelo', name: 'Montanhas Congeladas', rangeTxt: 'Nv. 61-85', reqLevel: 61, biome: 'gelo',
+          x: 3540, y: 1120, r: 500,
+          mob: { key: 'yeti', label: 'Yeti', level: 68, hp: 3100, atk: 170, spd: 164, xp: 290, gold: 150, color: '#e2e8f0' },
+          altMob: { key: 'golem', label: 'Golem de Gelo', level: 78, hp: 3900, atk: 208, spd: 146, xp: 370, gold: 195, color: '#38bdf8' },
+          boss: { name: 'Dragão de Cristal', level: 85, hp: 94000, atk: 520, spd: 206, xp: 2500, gold: 1480, color: '#67e8f9', rarity: 'mitico', x: 3840, y: 860, r: 175 }
+        },
+        {
+          id: 'vulcao', name: 'Ilha Vulcânica', rangeTxt: 'Nv. 86+', reqLevel: 86, biome: 'vulcao',
+          x: 4540, y: 2020, r: 530,
+          mob: { key: 'urso', label: 'Urso de Cinzas', level: 88, hp: 5400, atk: 255, spd: 172, xp: 490, gold: 260, color: '#5c2d16' },
+          altMob: { key: 'tigre', label: 'Tigre de Lava', level: 94, hp: 6400, atk: 298, spd: 208, xp: 580, gold: 310, color: '#f97316' },
+          boss: { name: 'Ignis, o Senhor das Cinzas', level: 100, hp: 148000, atk: 680, spd: 218, xp: 4100, gold: 2450, color: '#e11d48', rarity: 'mitico', x: 4840, y: 1740, r: 185 }
+        }
+      ];
+
+      const BRIDGES = [
+        { from: 0, to: 1, width: 108, reqLevel: 16 },
+        { from: 0, to: 2, width: 108, reqLevel: 36 },
+        { from: 1, to: 3, width: 108, reqLevel: 61 },
+        { from: 2, to: 4, width: 108, reqLevel: 86 },
+        { from: 3, to: 4, width: 108, reqLevel: 86 }
+      ];
+
+      const SLOTS = ['arma', 'armadura', 'elmo', 'anel'];
+      const RARITIES = [
+        { key: 'comum', label: 'Comum', mult: 1, chance: 0.18, color: '#e2e8f0', css: 'rarity-comum' },
+        { key: 'incomum', label: 'Incomum', mult: 1.55, chance: 0.06, color: '#4ade80', css: 'rarity-incomum' },
+        { key: 'raro', label: 'Raro', mult: 2.2, chance: 0.022, color: '#60a5fa', css: 'rarity-raro' },
+        { key: 'epico', label: 'Épico', mult: 3.3, chance: 0.0, color: '#c084fc', css: 'rarity-epico' },
+        { key: 'mitico', label: 'Mítico', mult: 4.8, chance: 0.0, color: '#fbbf24', css: 'rarity-mitico' }
+      ];
+
+      const ITEM_ICONS = {
+        arma: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M27 5L31 9L14 26L10 22Z" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/><path d="M8 20L16 28" stroke="#f59e0b" stroke-width="3.2" stroke-linecap="round"/><path d="M10 26L6 30" stroke="#78350f" stroke-width="3" stroke-linecap="round"/></svg>`,
+        armadura: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M10 8L18 5L26 8L30 14L25 18L24 30H12L11 18L6 14Z" fill="#3b82f6" stroke="#0f172a" stroke-width="1.8"/><path d="M18 11V24" stroke="#93c5fd" stroke-width="1.6"/></svg>`,
+        elmo: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M8 21C8 12 12 7 18 7C24 7 28 12 28 21V27H22V20H14V27H8Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.8"/><path d="M18 4V9" stroke="#f59e0b" stroke-width="2.6"/></svg>`,
+        anel: `<svg viewBox="0 0 36 36" class="w-full h-full"><circle cx="18" cy="20" r="9" fill="none" stroke="#f59e0b" stroke-width="3.6"/><path d="M14 11L18 5L22 11L18 14Z" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5"/></svg>`,
+        potion: `<svg viewBox="0 0 36 36" class="w-full h-full"><rect x="14" y="6" width="8" height="5" rx="1.5" fill="#d6d3d1" stroke="#0f172a" stroke-width="1.5"/><path d="M15 11H21L26 22C27 26 24 30 18 30C12 30 9 26 10 22Z" fill="#f43f5e" stroke="#0f172a" stroke-width="1.8"/><circle cx="15" cy="21" r="2" fill="#fecdd3"/></svg>`,
+        xp15: `<svg viewBox="0 0 36 36" class="w-full h-full"><polygon points="18,4 22,13 32,14 24,21 26,31 18,26 10,31 12,21 4,14 14,13" fill="#38bdf8" stroke="#0f172a" stroke-width="1.8"/><text x="18" y="21" text-anchor="middle" font-size="8" font-weight="900" fill="#0f172a">XP</text></svg>`,
+        xp25: `<svg viewBox="0 0 36 36" class="w-full h-full"><polygon points="18,3 22,12 33,13 24,21 27,32 18,26 9,32 12,21 3,13 14,12" fill="#facc15" stroke="#0f172a" stroke-width="1.8"/><text x="18" y="21" text-anchor="middle" font-size="8" font-weight="900" fill="#0f172a">2.5x</text></svg>`,
+        drop: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M18 5C12 5 8 10 10 16C8 22 12 30 18 30C24 30 28 22 26 16C28 10 24 5 18 5Z" fill="#a855f7" stroke="#0f172a" stroke-width="1.8"/><circle cx="18" cy="18" r="5" fill="#fde047"/></svg>`,
+        fury: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M19 4C15 11 9 14 10 22C11 28 15 31 19 31C24 31 28 27 27 20C26 14 22 10 19 4Z" fill="#f97316" stroke="#0f172a" stroke-width="1.8"/><path d="M19 14C16 18 14 21 15 25C16 27 18 28 19 28C22 28 23 25 22 21C21 18 20 16 19 14Z" fill="#fde047"/></svg>`,
+        rabo_rato: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M7 27C10 16 20 22 24 12C25 9 28 8 30 9" fill="none" stroke="#94a3b8" stroke-width="4.5" stroke-linecap="round"/></svg>`,
+        dente_roedor: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M11 27C11 16 15 8 24 7C23 16 20 25 14 29Z" fill="#f8fafc" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        chocalho_cobra: `<svg viewBox="0 0 36 36" class="w-full h-full"><ellipse cx="13" cy="25" rx="4.5" ry="3.5" fill="#d97706" stroke="#0f172a" stroke-width="1.5"/><ellipse cx="17" cy="20" rx="5" ry="3.8" fill="#f59e0b" stroke="#0f172a" stroke-width="1.5"/><ellipse cx="21" cy="14" rx="4.2" ry="3.4" fill="#fbbf24" stroke="#0f172a" stroke-width="1.5"/></svg>`,
+        presa_venenosa: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M12 7C16 12 24 18 20 29C14 23 10 16 12 7Z" fill="#fefce8" stroke="#0f172a" stroke-width="1.8"/><circle cx="19" cy="24" r="2.2" fill="#22c55e"/></svg>`,
+        escama_verde: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M18 5L29 14L24 30H12L7 14Z" fill="#10b981" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        pelagem_cinza: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M10 26L7 16L13 18L16 8L20 17L26 10L28 22L22 28Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        garra_lobo: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M10 28C10 18 16 10 26 6C24 14 21 22 16 29Z" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        couro_grosso: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M8 9C13 11 23 11 28 9L26 27C21 25 15 25 10 27Z" fill="#92400e" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        presa_javali: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M8 24C14 27 25 22 27 9C21 15 15 18 8 19Z" fill="#fef3c7" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        nucleo_arcano: `<svg viewBox="0 0 36 36" class="w-full h-full"><circle cx="18" cy="18" r="10" fill="#a855f7" stroke="#0f172a" stroke-width="1.8"/><circle cx="18" cy="18" r="5" fill="#e9d5ff"/></svg>`,
+        chifre_boss: `<svg viewBox="0 0 36 36" class="w-full h-full"><path d="M9 28C10 16 18 8 28 6C25 15 20 22 15 29Z" fill="#fbbf24" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        cristal_gelo: `<svg viewBox="0 0 36 36" class="w-full h-full"><polygon points="18,4 27,16 18,32 9,16" fill="#67e8f9" stroke="#0f172a" stroke-width="1.8"/></svg>`,
+        brasa_eterna: `<svg viewBox="0 0 36 36" class="w-full h-full"><circle cx="18" cy="20" r="9" fill="#ef4444" stroke="#0f172a" stroke-width="1.8"/><polygon points="18,4 23,18 18,15 13,18" fill="#fbbf24"/></svg>`
+      };
+      const getItemIcon = (k) => ITEM_ICONS[k] || ITEM_ICONS.arma;
+
+      const MATERIAL_DEFS = {
+        rabo_rato: { key: 'rabo_rato', name: 'Rabo de Rato', rarity: 'comum', color: '#e2e8f0', sell: 12 },
+        dente_roedor: { key: 'dente_roedor', name: 'Dente de Roedor', rarity: 'incomum', color: '#4ade80', sell: 22 },
+        chocalho_cobra: { key: 'chocalho_cobra', name: 'Chocalho de Cobra', rarity: 'incomum', color: '#4ade80', sell: 34 },
+        presa_venenosa: { key: 'presa_venenosa', name: 'Presa Venenosa', rarity: 'comum', color: '#e2e8f0', sell: 18 },
+        escama_verde: { key: 'escama_verde', name: 'Escama Verde', rarity: 'raro', color: '#60a5fa', sell: 55 },
+        pelagem_cinza: { key: 'pelagem_cinza', name: 'Pelagem Cinza', rarity: 'comum', color: '#e2e8f0', sell: 20 },
+        garra_lobo: { key: 'garra_lobo', name: 'Garra de Lobo', rarity: 'incomum', color: '#4ade80', sell: 40 },
+        couro_grosso: { key: 'couro_grosso', name: 'Couro Grosso', rarity: 'incomum', color: '#4ade80', sell: 48 },
+        presa_javali: { key: 'presa_javali', name: 'Presa de Javali', rarity: 'incomum', color: '#4ade80', sell: 52 },
+        nucleo_arcano: { key: 'nucleo_arcano', name: 'Núcleo Arcano', rarity: 'epico', color: '#c084fc', sell: 150 },
+        chifre_boss: { key: 'chifre_boss', name: 'Chifre de Boss', rarity: 'mitico', color: '#fbbf24', sell: 320 },
+        cristal_gelo: { key: 'cristal_gelo', name: 'Cristal de Gelo', rarity: 'raro', color: '#60a5fa', sell: 120 },
+        brasa_eterna: { key: 'brasa_eterna', name: 'Brasa Eterna', rarity: 'epico', color: '#c084fc', sell: 180 }
+      };
+
+      const MOB_MATS = {
+        caranguejo: [['escama_verde', 0.25], ['dente_roedor', 0.45]],
+        rato: [['rabo_rato', 0.7], ['dente_roedor', 0.35]],
+        lobo: [['pelagem_cinza', 0.7], ['garra_lobo', 0.4]],
+        cobra: [['presa_venenosa', 0.7], ['chocalho_cobra', 0.38], ['escama_verde', 0.18]],
+        escorpiao: [['presa_venenosa', 0.55], ['chocalho_cobra', 0.35]],
+        javali: [['presa_javali', 0.6], ['couro_grosso', 0.45]],
+        yeti: [['pelagem_cinza', 0.5], ['cristal_gelo', 0.38]],
+        golem: [['cristal_gelo', 0.55], ['nucleo_arcano', 0.3]],
+        urso: [['couro_grosso', 0.6], ['brasa_eterna', 0.32]],
+        tigre: [['brasa_eterna', 0.45], ['nucleo_arcano', 0.35]],
+        boss: [['chifre_boss', 1.0], ['nucleo_arcano', 0.9]]
+      };
+
+      const CRAFT_RECIPES = [
+        { id: 'pot_sup', name: 'Poção Suprema (+3)', icon: 'potion', rarity: 'comum', gold: 0, desc: 'Cria 3 poções de vida usando partes básicas.', req: { rabo_rato: 2, presa_venenosa: 1 }, run: () => { player.potions += 3; } },
+        { id: 'elix_furia', name: 'Elixir de Fúria (5 min)', icon: 'fury', rarity: 'incomum', gold: 120, desc: '+25% Dano e velocidade de ataque por 5 min.', req: { garra_lobo: 2, dente_roedor: 2 }, run: () => { player.boosts.fury += 300; } },
+        { id: 'amul_ven', name: 'Amuleto de Veneno (Raro)', icon: 'anel', rarity: 'raro', gold: 280, desc: 'Anel raro com Crítico, Lifesteal e CDR.', req: { chocalho_cobra: 3, presa_venenosa: 2 }, run: () => player.bag.unshift({ id: Date.now() + Math.random(), slot: 'anel', rarity: 'raro', rarityLabel: 'Raro', color: '#60a5fa', css: 'rarity-raro', plus: 1, name: 'Amuleto de Veneno', atk: 20, def: 6, hp: 30, crit: 7, lifesteal: 2.5, cdr: 5 }) },
+        { id: 'arm_esc', name: 'Armadura de Escamas (Épico)', icon: 'armadura', rarity: 'epico', gold: 650, desc: 'Armadura épica com alta defesa e HP.', req: { escama_verde: 4, couro_grosso: 3 }, run: () => player.bag.unshift({ id: Date.now() + Math.random(), slot: 'armadura', rarity: 'epico', rarityLabel: 'Épico', color: '#c084fc', css: 'rarity-epico', plus: 1, name: 'Armadura de Escamas', atk: 12, def: 34, hp: 200, crit: 2, lifesteal: 0, cdr: 6 }) },
+        { id: 'lam_vulc', name: 'Lâmina Vulcânica (Mítico)', icon: 'arma', rarity: 'mitico', gold: 1200, desc: 'Espada mítica forjada com brasa e chifre de boss.', req: { brasa_eterna: 3, chifre_boss: 1, nucleo_arcano: 2 }, run: () => player.bag.unshift({ id: Date.now() + Math.random(), slot: 'arma', rarity: 'mitico', rarityLabel: 'Mítico', color: '#fbbf24', css: 'rarity-mitico', plus: 2, name: 'Lâmina Vulcânica', atk: 82, def: 16, hp: 90, crit: 12, lifesteal: 5, cdr: 10 }) }
+      ];
+
+      const VILLAGE_STALLS = [
+        { x: 640, y: 1680, roof: '#dc2626', sign: 'LOJA', modal: 'modal-shop' },
+        { x: 880, y: 1680, roof: '#d97706', sign: 'FORJA', modal: 'modal-forge' },
+        { x: 640, y: 1920, roof: '#2563eb', sign: 'CLASSES', modal: 'modal-class' },
+        { x: 880, y: 1920, roof: '#16a34a', sign: 'VIAGEM', modal: 'modal-travel' }
+      ];
+
+      const player = {
+        name: 'Jogador', classKey: 'guerreiro', x: 760, y: 1800, facing: 0,
+        level: 1, xp: 0, xpNext: 50, gold: 75, potions: 5,
+        hp: 180, maxHp: 180, atk: 20, def: 12, spd: 220, crit: 8, lifesteal: 0, cdr: 0,
+        walkPhase: 0, swingTimer: 0, combo: 0,
+        atkCd: 0, skill1Cd: 0, skill2Cd: 0, dashCd: 0, dashTimer: 0, invuln: 0,
+        kills: 0, autoEquip: true,
+        equipment: { arma: null, armadura: null, elmo: null, anel: null },
+        bag: [], materials: {}, presets: { 1: null, 2: null },
+        boosts: { xp15: 0, xp25: 0, drop: 0, fury: 0 },
+        quest: { zoneIdx: 0, target: 6, progress: 0, rewardXp: 85, rewardGold: 45 }
+      };
+
+      const mobs = [], bosses = [], projectiles = [], lootDrops = [], particles = [], props = [], floatingTexts = [], dashAfterimages = [], skillWaves = [];
+      const keys = {};
+      let dashDirX = 1, dashDirY = 0, autoHunt = false, holdAttack = false, lockedTarget = null;
+      let shopTab = 'buy', forgeTab = 'upgrade';
+      let worldTime = 0, viewW = window.innerWidth, viewH = window.innerHeight;
+      let joyDx = 0, joyDy = 0, joyActiveId = null;
+      let blockToastCd = 0;
+
+      // Estado Co-op 2P Party (PeerJS / WebRTC)
+      const coop = {
+        peer: null,
+        conn: null,
+        role: 'solo', // 'solo' | 'host' | 'guest'
+        roomCode: '',
+        connected: false,
+        syncTimer: 0,
+        remote: null
+      };
+
+      function setCoopStatus(text, colorClass = 'text-amber-300') {
+        const el = document.getElementById('coop-status');
+        if (el) { el.textContent = text; el.className = `font-extrabold ${colorClass}`; }
+        const hudBtn = document.getElementById('btn-coop-hud');
+        if (hudBtn) {
+          if (coop.connected) {
+            hudBtn.textContent = `2P: ${coop.role === 'host' ? 'Host' : 'Party'}`;
+            hudBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 font-extrabold shrink-0';
+          } else if (coop.role === 'host') {
+            hudBtn.textContent = '2P: Sala';
+            hudBtn.className = 'px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 border border-amber-400/50 font-extrabold shrink-0';
+          } else {
+            hudBtn.textContent = '2P: Solo';
+            hudBtn.className = 'px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/40 font-extrabold shrink-0';
+          }
+        }
+      }
+
+      function sendCoop(payload) {
+        if (coop.conn && coop.conn.open) {
+          try { coop.conn.send(payload); } catch (_e) {}
+        }
+      }
+
+      function getBoostXpMult() {
+        let m = 1;
+        if (player.boosts.xp15 > 0) m *= 1.5;
+        if (player.boosts.xp25 > 0) m *= 2.5;
+        return m;
+      }
+
+      function applySharedLootBundle(bundle, fromParty = false) {
+        if (!bundle) return;
+        const xpGain = Math.round((bundle.baseXp || 0) * getBoostXpMult() * (coop.connected ? 0.85 : 1));
+        const goldGain = Math.round((bundle.baseGold || 0) * (coop.connected ? 0.85 : 1));
+        if (xpGain > 0) gainPlayerXp(xpGain);
+        if (goldGain > 0) player.gold += goldGain;
+
+        if (Array.isArray(bundle.mats)) {
+          for (const entry of bundle.mats) {
+            const k = entry.matKey, qty = entry.qty || 1;
+            if (!MATERIAL_DEFS[k]) continue;
+            player.materials[k] = (player.materials[k] || 0) + qty;
+            pushDropFeed(`${fromParty ? '[Party] ' : ''}+${qty} ${MATERIAL_DEFS[k].name}`, MATERIAL_DEFS[k].color, k);
+          }
+        }
+        if (Array.isArray(bundle.items)) {
+          for (const it of bundle.items) {
+            const cur = player.equipment[it.slot];
+            if (player.autoEquip && itemPower(it) > itemPower(cur)) {
+              if (cur) player.bag.unshift(cur);
+              player.equipment[it.slot] = it;
+              computeStats();
+              showToast(`${fromParty ? '[Party] ' : ''}Auto-equipou ${it.name}!`, it.color);
+            } else {
+              player.bag.unshift(it);
+            }
+            pushDropFeed(`${fromParty ? '[Party] ' : ''}${it.name} dropou!`, it.color, it.slot);
+          }
+        }
+        if (bundle.potions > 0) {
+          player.potions += bundle.potions;
+          pushDropFeed(`${fromParty ? '[Party] ' : ''}+${bundle.potions} Poção de Vida`, '#fda4af', 'potion');
+        }
+        saveGame();
+        updateHud();
+      }
+
+      function buildLootBundle(m) {
+        const dropBoost = player.boosts.drop > 0 ? 1.6 : 1;
+        const matTable = m.isBoss ? MOB_MATS.boss : (MOB_MATS[m.key] || MOB_MATS.rato);
+        const mats = [];
+        for (const [key, chance] of matTable) {
+          if (Math.random() < chance * dropBoost) {
+            mats.push({ matKey: key, qty: m.isBoss ? 2 : 1 });
+          }
+        }
+        const items = [];
+        if (m.isBoss) {
+          const r = RARITIES.find(x => x.key === m.rarity) || RARITIES[4];
+          const slot = SLOTS[Math.floor(Math.random() * SLOTS.length)];
+          const tier = m.zoneIdx + 3;
+          items.push({
+            id: Date.now() + Math.random(), slot, rarity: r.key, rarityLabel: r.label, color: r.color, css: r.css,
+            plus: r.key === 'mitico' ? 2 : 1, name: `${slot[0].toUpperCase() + slot.slice(1)} de ${m.label.split(' ')[0]}`,
+            atk: Math.round((12 + tier * 7) * r.mult * 0.45), def: Math.round((8 + tier * 5) * r.mult * 0.45),
+            hp: Math.round((35 + tier * 20) * r.mult * 0.45), crit: 5 + tier, lifesteal: 3.5, cdr: 6
+          });
+        } else {
+          for (let i = 2; i >= 0; i--) {
+            const r = RARITIES[i];
+            if (Math.random() < r.chance * dropBoost * (m.isAlpha ? 1.8 : 1)) {
+              const slot = SLOTS[Math.floor(Math.random() * SLOTS.length)];
+              const tier = m.zoneIdx + 1;
+              items.push({
+                id: Date.now() + Math.random(), slot, rarity: r.key, rarityLabel: r.label, color: r.color, css: r.css, plus: 0,
+                name: `${slot[0].toUpperCase() + slot.slice(1)} ${r.label}`,
+                atk: slot === 'arma' || slot === 'anel' ? Math.round((5 + tier * 4) * r.mult) : Math.round(tier * r.mult),
+                def: slot === 'armadura' || slot === 'elmo' ? Math.round((4 + tier * 3) * r.mult) : Math.round(tier * 0.5 * r.mult),
+                hp: slot === 'armadura' ? Math.round((18 + tier * 12) * r.mult) : 0,
+                crit: slot === 'anel' ? Math.round((2 + tier * 0.8) * r.mult * 10) / 10 : 0,
+                lifesteal: slot === 'arma' && r.key !== 'comum' ? 2 : 0, cdr: slot === 'elmo' && r.key === 'raro' ? 4 : 0
+              });
+              break;
+            }
+          }
+        }
+        const potions = (!m.isBoss && Math.random() < 0.16) ? 1 : 0;
+        return { baseXp: m.xp, baseGold: m.gold, mats, items, potions };
+      }
+
+      function bindCoopConnection(conn) {
+        coop.conn = conn;
+        conn.on('open', () => {
+          coop.connected = true;
+          setCoopStatus(coop.role === 'host' ? 'Conectado (Host)' : 'Conectado (Convidado)', 'text-emerald-300');
+          showToast('Party 2P conectada! Loot e XP compartilhados.', '#4ade80');
+          sendCoop({
+            type: 'player', name: player.name, classKey: player.classKey, level: player.level,
+            x: player.x, y: player.y, hp: player.hp, maxHp: player.maxHp, facing: player.facing, swingTimer: 0
+          });
+        });
+        conn.on('data', (msg) => {
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'player') {
+            coop.remote = {
+              name: msg.name || 'Irmão', classKey: msg.classKey || 'guerreiro', level: msg.level || 1,
+              x: msg.x, y: msg.y, hp: msg.hp, maxHp: msg.maxHp, facing: msg.facing || 0,
+              swingTimer: msg.swingTimer || 0, lastSeen: performance.now()
+            };
+          } else if (msg.type === 'swing') {
+            if (coop.remote) coop.remote.swingTimer = 0.2;
+            if (msg.wave) skillWaves.push({ x: msg.x, y: msg.y, r: 16, maxR: 170, life: 0.35, color: '#818cf8' });
+          } else if (msg.type === 'hit_mob' && coop.role === 'host') {
+            const list = msg.isBoss ? bosses : mobs;
+            const m = list[msg.idx];
+            if (m && m.deadTimer <= 0) dealDamageToMob(m, msg.dmg, !!msg.isCrit, true);
+          } else if (msg.type === 'world_sync' && coop.role === 'guest') {
+            if (Array.isArray(msg.mobs)) {
+              for (let i = 0; i < mobs.length && i < msg.mobs.length; i++) {
+                const s = msg.mobs[i];
+                mobs[i].x = s[0]; mobs[i].y = s[1]; mobs[i].hp = s[2]; mobs[i].deadTimer = s[3];
+              }
+            }
+            if (Array.isArray(msg.bosses)) {
+              for (let i = 0; i < bosses.length && i < msg.bosses.length; i++) {
+                const s = msg.bosses[i];
+                bosses[i].x = s[0]; bosses[i].y = s[1]; bosses[i].hp = s[2]; bosses[i].deadTimer = s[3];
+              }
+            }
+          } else if (msg.type === 'party_loot' && coop.role === 'guest') {
+            const list = msg.isBoss ? bosses : mobs;
+            const m = list[msg.idx];
+            if (m) {
+              m.hp = 0;
+              m.deadTimer = m.isBoss ? 35 : (m.isAlpha ? 18 : 7);
+              if (m.isBoss) showToast(`BOSS DERROTADO: ${m.label}!`, '#fbbf24');
+            }
+            applySharedLootBundle(msg.bundle, true);
+          }
+        });
+        conn.on('close', () => {
+          coop.connected = false; coop.remote = null;
+          setCoopStatus(coop.role === 'host' ? 'Aguardando irmão...' : 'Desconectado (Solo)', 'text-amber-300');
+          showToast('Conexão 2P encerrada. Modo solo ativo.', '#fbbf24');
+        });
+      }
+
+      function disconnectCoop() {
+        try { if (coop.conn) coop.conn.close(); } catch (_e) {}
+        try { if (coop.peer) coop.peer.destroy(); } catch (_e) {}
+        coop.conn = null; coop.peer = null; coop.connected = false; coop.remote = null; coop.role = 'solo'; coop.roomCode = '';
+        document.getElementById('coop-room-box').classList.add('hidden');
+        setCoopStatus('Offline (Solo)', 'text-amber-300');
+      }
+
+      function createCoopRoom() {
+        if (typeof Peer === 'undefined') return showToast('PeerJS indisponível sem internet.', '#f87171');
+        disconnectCoop();
+        player.name = (document.getElementById('coop-name').value || 'Jogador').trim().slice(0, 16);
+        saveGame();
+        const code = 'MMO-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+        coop.role = 'host'; coop.roomCode = code;
+        setCoopStatus('Criando sala...', 'text-sky-300');
+        const peer = new Peer(code, { debug: 0 });
+        coop.peer = peer;
+        peer.on('open', () => {
+          document.getElementById('coop-room-code').textContent = code;
+          document.getElementById('coop-room-box').classList.remove('hidden');
+          setCoopStatus('Aguardando irmão...', 'text-amber-300');
+          showToast(`Sala ${code} criada!`, '#4ade80');
+        });
+        peer.on('connection', (conn) => bindCoopConnection(conn));
+        peer.on('error', () => { setCoopStatus('Erro ao criar sala (Solo)', 'text-rose-400'); showToast('Não foi possível criar a sala agora.', '#f87171'); });
+      }
+
+      function joinCoopRoom() {
+        if (typeof Peer === 'undefined') return showToast('PeerJS indisponível sem internet.', '#f87171');
+        const targetCode = (document.getElementById('coop-join-code').value || '').trim().toUpperCase();
+        if (!targetCode) return showToast('Digite o código da sala!', '#f87171');
+        disconnectCoop();
+        player.name = (document.getElementById('coop-name').value || 'Jogador').trim().slice(0, 16);
+        saveGame();
+        coop.role = 'guest'; coop.roomCode = targetCode;
+        setCoopStatus('Conectando...', 'text-sky-300');
+        const peer = new Peer(undefined, { debug: 0 });
+        coop.peer = peer;
+        peer.on('open', () => { const conn = peer.connect(targetCode, { reliable: true }); bindCoopConnection(conn); });
+        peer.on('error', () => { setCoopStatus('Sala não encontrada (Solo)', 'text-rose-400'); showToast('Falha ao entrar na sala.', '#f87171'); });
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewW = window.innerWidth; viewH = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(viewW * dpr));
+        canvas.height = Math.max(1, Math.floor(viewH * dpr));
+        canvas.style.width = viewW + 'px'; canvas.style.height = viewH + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function showToast(msg, color = '#fde68a') {
+        const el = document.getElementById('toast');
+        el.textContent = msg; el.style.color = color; el.style.opacity = '1';
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => { el.style.opacity = '0'; }, 1800);
+      }
+
+      function pushDropFeed(text, color, iconKey) {
+        const feed = document.getElementById('drop-feed');
+        const row = document.createElement('div');
+        row.className = 'panel rounded px-2 py-0.5 text-[10px] font-bold flex items-center gap-1.5 truncate';
+        row.style.color = color || '#e2e8f0';
+        row.innerHTML = `${iconKey ? `<span class="w-4 h-4 shrink-0 inline-flex">${getItemIcon(iconKey)}</span>` : ''}<span class="truncate">${text}</span>`;
+        feed.prepend(row);
+        while (feed.children.length > 4) feed.removeChild(feed.lastChild);
+        setTimeout(() => { if (row.parentNode) row.parentNode.removeChild(row); }, 3200);
+      }
+
+      function distToSegment(px, py, x1, y1, x2, y2) {
+        const vx = x2 - x1, vy = y2 - y1, len2 = vx * vx + vy * vy || 1;
+        const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / len2));
+        return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+      }
+
+      function isOnBridge(x, y) {
+        for (const br of BRIDGES) {
+          const a = ZONES[br.from], b = ZONES[br.to];
+          if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= br.width * 0.5) return br;
+        }
+        return null;
+      }
+
+      function getZoneAt(x, y) {
+        for (const z of ZONES) if (Math.hypot(x - z.x, y - z.y) <= z.r + 14) return z;
+        return null;
+      }
+
+      function isWalkable(x, y) {
+        const z = getZoneAt(x, y);
+        if (z) return player.level < z.reqLevel ? { ok: false, reason: 'level', zone: z } : { ok: true, zone: z };
+        const br = isOnBridge(x, y);
+        if (br) return player.level < br.reqLevel ? { ok: false, reason: 'level', zone: ZONES[br.to] } : { ok: true, bridge: br };
+        return { ok: false, reason: 'water' };
+      }
+
+      function movePlayerWithCollision(nx, ny) {
+        const full = isWalkable(nx, ny);
+        if (full.ok) { player.x = nx; player.y = ny; return true; }
+        if (full.reason === 'level' && blockToastCd <= 0) {
+          blockToastCd = 1.6;
+          showToast(`Nível ${full.zone.reqLevel} necessário para ${full.zone.name}!`, '#f87171');
+        }
+        if (isWalkable(nx, player.y).ok) { player.x = nx; return false; }
+        if (isWalkable(player.x, ny).ok) { player.y = ny; return false; }
+        return false;
+      }
+
+      function currentZone() {
+        let best = ZONES[0], bestD = Infinity;
+        for (const z of ZONES) { const d = Math.hypot(player.x - z.x, player.y - z.y); if (d < bestD) { bestD = d; best = z; } }
+        return best;
+      }
+
+      function isInSafeVillage(x = player.x, y = player.y) {
+        const sc = ZONES[0].safeCenter;
+        return Math.hypot(x - sc.x, y - sc.y) <= sc.r;
+      }
+
+      function computeStats() {
+        const c = CLASSES[player.classKey] || CLASSES.guerreiro;
+        let atk = c.atk + (player.level - 1) * 3.5, def = c.def + (player.level - 1) * 1.6, maxHp = c.hp + (player.level - 1) * 16;
+        let crit = 7, lifesteal = 0, cdr = 0;
+        for (const s of SLOTS) {
+          const it = player.equipment[s]; if (!it) continue;
+          const up = 1 + (it.plus || 0) * 0.16;
+          atk += (it.atk || 0) * up; def += (it.def || 0) * up; maxHp += (it.hp || 0) * up;
+          crit += it.crit || 0; lifesteal += it.lifesteal || 0; cdr += it.cdr || 0;
+        }
+        player.atk = Math.round(atk); player.def = Math.round(def); player.maxHp = Math.round(maxHp);
+        player.spd = c.spd; player.crit = Math.min(65, Math.round(crit * 10) / 10);
+        player.lifesteal = Math.min(18, Math.round(lifesteal * 10) / 10); player.cdr = Math.min(40, Math.round(cdr * 10) / 10);
+        if (player.hp > player.maxHp) player.hp = player.maxHp;
+      }
+
+      function saveGame() {
+        try {
+          localStorage.setItem(SAVE_KEY, JSON.stringify({
+            name: player.name, classKey: player.classKey, x: player.x, y: player.y,
+            level: player.level, xp: player.xp, xpNext: player.xpNext, gold: player.gold, potions: player.potions, hp: player.hp,
+            autoEquip: player.autoEquip, equipment: player.equipment, bag: player.bag.slice(0, 36),
+            materials: player.materials, presets: player.presets, boosts: player.boosts, quest: player.quest
+          }));
+        } catch (_e) {}
+      }
+
+      function loadGame() {
+        try {
+          const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+          if (!d) return;
+          if (d.name) player.name = String(d.name).slice(0, 16);
+          if (d.classKey && CLASSES[d.classKey]) player.classKey = d.classKey;
+          player.level = Math.max(1, Number(d.level) || 1);
+          player.xp = Math.max(0, Number(d.xp) || 0); player.xpNext = Math.max(50, Number(d.xpNext) || 50);
+          player.gold = Math.max(0, Number(d.gold) || 75); player.potions = Math.max(0, Number(d.potions) || 5);
+          if (typeof d.autoEquip === 'boolean') player.autoEquip = d.autoEquip;
+          if (typeof d.x === 'number' && typeof d.y === 'number' && isWalkable(d.x, d.y).ok) { player.x = d.x; player.y = d.y; }
+          if (d.equipment) for (const s of SLOTS) if (d.equipment[s]) player.equipment[s] = d.equipment[s];
+          if (Array.isArray(d.bag)) player.bag = d.bag;
+          if (d.materials && typeof d.materials === 'object') player.materials = d.materials;
+          if (d.presets) player.presets = { 1: d.presets[1] || null, 2: d.presets[2] || null };
+          if (d.boosts) player.boosts = Object.assign({ xp15: 0, xp25: 0, drop: 0, fury: 0 }, d.boosts);
+          if (d.quest) player.quest = Object.assign(player.quest, d.quest);
+        } catch (_e) {}
+      }
+
+      function initProps() {
+        props.length = 0;
+        for (const z of ZONES) {
+          for (let i = 0; i < 42; i++) {
+            const a = Math.random() * Math.PI * 2, d = 155 + Math.random() * (z.r - 190);
+            const x = z.x + Math.cos(a) * d, y = z.y + Math.sin(a) * d;
+            if (isInSafeVillage(x, y) || Math.hypot(x - z.boss.x, y - z.boss.y) < z.boss.r + 35 || isOnBridge(x, y)) continue;
+            props.push({ x, y, r: 16 + Math.random() * 14, biome: z.biome, kind: Math.random() < 0.72 ? 'tree' : 'rock' });
+          }
+        }
+      }
+
+      function spawnMobs() {
+        mobs.length = 0; bosses.length = 0;
+        ZONES.forEach((z, idx) => {
+          for (let i = 0; i < 9; i++) {
+            const def = i % 2 === 0 ? z.mob : z.altMob;
+            const ang = (Math.PI * 2 * i) / 9 + Math.random() * 0.4;
+            const dist = (idx === 0 ? 255 : 95) + Math.random() * (z.r - (idx === 0 ? 295 : 145));
+            const isAlpha = i === 0, mult = isAlpha ? 2.2 : 1;
+            mobs.push({
+              idx: i, zoneIdx: idx, key: def.key, label: (isAlpha ? 'Alfa ' : '') + def.label,
+              level: def.level + (isAlpha ? 2 : 0), isAlpha,
+              x: z.x + Math.cos(ang) * dist, y: z.y + Math.sin(ang) * dist,
+              homeX: z.x, homeY: z.y, homeR: z.r - 55,
+              hp: Math.round(def.hp * mult), maxHp: Math.round(def.hp * mult),
+              def: 4 + idx * 5, atk: Math.round(def.atk * (isAlpha ? 1.45 : 1)),
+              spd: def.spd, xp: Math.round(def.xp * (isAlpha ? 1.8 : 1)), gold: Math.round(def.gold * (isAlpha ? 1.9 : 1)),
+              color: def.color, hitFlash: 0, atkCd: 0, deadTimer: 0, facing: 0, animPhase: Math.random() * 6
+            });
+          }
+          const b = z.boss;
+          bosses.push({
+            idx, zoneIdx: idx, key: 'boss', biome: z.biome, label: b.name, level: b.level, isBoss: true, rarity: b.rarity,
+            x: b.x, y: b.y, homeX: b.x, homeY: b.y, homeR: b.r,
+            hp: b.hp, maxHp: b.hp, def: 16 + idx * 9, atk: b.atk, spd: b.spd, xp: b.xp, gold: b.gold,
+            color: b.color, hitFlash: 0, atkCd: 0, telegraph: 0, chargeTarget: null, deadTimer: 0, facing: 0, animPhase: 0
+          });
+        });
+      }
+
+      const itemPower = (it) => !it ? -1 : ((it.atk || 0) + (it.def || 0) + (it.hp || 0) * 0.25) * (1 + (it.plus || 0) * 0.16);
+
+      function getNearestMob(maxDist = 480, opts = {}) {
+        if (lockedTarget && lockedTarget.deadTimer <= 0 && Math.hypot(lockedTarget.x - player.x, lockedTarget.y - player.y) <= maxDist * 1.6) return lockedTarget;
+        const allowBosses = opts.allowBosses !== undefined ? opts.allowBosses : true;
+        const maxLevelDiff = opts.maxLevelDiff !== undefined ? opts.maxLevelDiff : Infinity;
+        let best = null, bd = maxDist;
+        for (const m of (allowBosses ? [...bosses, ...mobs] : mobs)) {
+          if (m.deadTimer > 0 || (m.isBoss && !allowBosses) || ZONES[m.zoneIdx].reqLevel > player.level || m.level - player.level > maxLevelDiff) continue;
+          const d = Math.hypot(m.x - player.x, m.y - player.y);
+          if (d < bd) { bd = d; best = m; }
+        }
+        return best;
+      }
+
+      function spawnParticles(x, y, color, count = 8) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 45 + Math.random() * 115;
+          particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.35 + Math.random() * 0.2, color });
+        }
+      }
+
+      function gainPlayerXp(amount) {
+        player.xp += amount;
+        while (player.xp >= player.xpNext) {
+          player.xp -= player.xpNext; player.level++;
+          player.xpNext = Math.round(player.xpNext * 1.48 + 45);
+          computeStats(); player.hp = player.maxHp;
+          playTone(760, 0.22, 'triangle', 0.07);
+          showToast(`Level Up! Agora você é Nv. ${player.level}`, '#fde047');
+        }
+      }
+
+      function dealDamageToMob(m, dmg, isCrit = false, fromRemote = false) {
+        if (!m || m.deadTimer > 0) return;
+        if (coop.connected && coop.role === 'guest' && !fromRemote) {
+          const list = m.isBoss ? bosses : mobs;
+          sendCoop({ type: 'hit_mob', isBoss: !!m.isBoss, idx: list.indexOf(m), dmg, isCrit });
+          floatingTexts.push({ x: m.x + (Math.random() - 0.5) * 18, y: m.y - 28, text: `${Math.round(dmg)}`, color: '#93c5fd', life: 0.55, crit: isCrit });
+          return;
+        }
+        const hit = Math.max(1, Math.round(dmg * (100 / (100 + (m.def || 0) * 1.25))));
+        m.hp -= hit; m.hitFlash = 0.14;
+        floatingTexts.push({ x: m.x + (Math.random() - 0.5) * 18, y: m.y - 28, text: isCrit ? `${hit}!` : `${hit}`, color: isCrit ? '#fde047' : '#f8fafc', life: 0.72, crit: isCrit });
+        spawnParticles(m.x, m.y, isCrit ? '#fde047' : '#f87171', isCrit ? 10 : 6);
+        if (!fromRemote && player.lifesteal > 0 && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + Math.max(1, Math.round(hit * (player.lifesteal / 100))));
+        if (m.hp <= 0) {
+          m.deadTimer = m.isBoss ? 35 : (m.isAlpha ? 18 : 7);
+          player.kills++;
+          playTone(m.isBoss ? 880 : 540, m.isBoss ? 0.25 : 0.08, 'sine', 0.05);
+          if (m.isBoss) showToast(`BOSS DERROTADO: ${m.label}!`, '#fbbf24');
+          if (player.quest && player.quest.zoneIdx === m.zoneIdx) {
+            player.quest.progress++;
+            if (player.quest.progress >= player.quest.target) {
+              gainPlayerXp(player.quest.rewardXp); player.gold += player.quest.rewardGold;
+              showToast(`Missão concluída! +${player.quest.rewardXp} XP +${player.quest.rewardGold}g`, '#4ade80');
+              const nextIdx = (player.quest.zoneIdx + 1) % ZONES.length;
+              player.quest = { zoneIdx: nextIdx, target: 6 + nextIdx * 2, progress: 0, rewardXp: 90 * (nextIdx + 1), rewardGold: 50 * (nextIdx + 1) };
+            }
+          }
+          const bundle = buildLootBundle(m);
+          applySharedLootBundle(bundle, false);
+          if (coop.connected && coop.role === 'host') {
+            const list = m.isBoss ? bosses : mobs;
+            sendCoop({ type: 'party_loot', isBoss: !!m.isBoss, idx: list.indexOf(m), bundle });
+          }
+        }
+      }
+
+      function doAttack() {
+        if (player.atkCd > 0) return;
+        const c = CLASSES[player.classKey];
+        player.atkCd = (c.projectile ? 0.42 : 0.36) * (player.boosts.fury > 0 ? 0.72 : 1) * (1 - player.cdr / 100);
+        player.swingTimer = 0.18; player.combo = (player.combo % 3) + 1;
+        const target = getNearestMob(c.projectile ? 360 : 125);
+        if (target) player.facing = Math.atan2(target.y - player.y, target.x - player.x);
+        const isCrit = Math.random() * 100 < player.crit;
+        const dmg = Math.round(player.atk * (player.combo === 3 ? 1.35 : 1) * (player.boosts.fury > 0 ? 1.25 : 1) * (isCrit ? 1.75 : 1));
+        sendCoop({ type: 'swing', x: player.x, y: player.y, wave: false });
+        if (c.projectile) {
+          for (const a of (player.combo === 3 ? [-0.16, 0, 0.16] : [0])) {
+            projectiles.push({ x: player.x + Math.cos(player.facing) * 18, y: player.y + Math.sin(player.facing) * 18, vx: Math.cos(player.facing + a) * 540, vy: Math.sin(player.facing + a) * 540, dmg, isCrit, life: 0.75, color: player.classKey === 'mago' ? '#38bdf8' : '#86efac' });
+          }
+          playTone(620, 0.06, 'square', 0.03);
+        } else {
+          playTone(260, 0.07, 'sawtooth', 0.04);
+          for (const m of [...bosses, ...mobs]) if (m.deadTimer <= 0 && Math.hypot(m.x - player.x, m.y - player.y) <= (m.isBoss ? 148 : 98)) dealDamageToMob(m, dmg, isCrit);
+        }
+      }
+
+      function doSkill(num) {
+        const cdrMult = 1 - player.cdr / 100;
+        if (num === 1 && player.skill1Cd <= 0) {
+          player.skill1Cd = 4.2 * cdrMult;
+          const dmg = Math.round(player.atk * 2.4);
+          playTone(420, 0.14, 'triangle', 0.05); spawnParticles(player.x, player.y, '#c084fc', 18);
+          skillWaves.push({ x: player.x, y: player.y, r: 18, maxR: 190, life: 0.36, color: '#c084fc' });
+          sendCoop({ type: 'swing', x: player.x, y: player.y, wave: true });
+          for (const m of [...bosses, ...mobs]) if (m.deadTimer <= 0 && Math.hypot(m.x - player.x, m.y - player.y) <= (m.isBoss ? 210 : 190)) dealDamageToMob(m, dmg, true);
+          showToast('Impacto Arcano!', '#d8b4fe');
+        } else if (num === 2 && player.skill2Cd <= 0) {
+          player.skill2Cd = 6.5 * cdrMult;
+          const heal = Math.round(player.maxHp * 0.34);
+          player.hp = Math.min(player.maxHp, player.hp + heal);
+          player.invuln = Math.max(player.invuln, 1.5); player.boosts.fury = Math.max(player.boosts.fury, 4.5);
+          playTone(880, 0.15, 'sine', 0.05); spawnParticles(player.x, player.y, '#4ade80', 14);
+          skillWaves.push({ x: player.x, y: player.y, r: 12, maxR: 115, life: 0.42, color: '#4ade80' });
+          showToast(`Égide & Fúria +${heal} HP`, '#86efac');
+        }
+      }
+
+      function doDash() {
+        if (player.dashCd > 0) return;
+        let dx = joyDx, dy = joyDy;
+        if (keys['w'] || keys['arrowup']) dy -= 1; if (keys['s'] || keys['arrowdown']) dy += 1;
+        if (keys['a'] || keys['arrowleft']) dx -= 1; if (keys['d'] || keys['arrowright']) dx += 1;
+        const mag = Math.hypot(dx, dy);
+        if (mag > 0.1) { dashDirX = dx / mag; dashDirY = dy / mag; player.facing = Math.atan2(dashDirY, dashDirX); }
+        else { dashDirX = Math.cos(player.facing); dashDirY = Math.sin(player.facing); }
+        player.dashCd = 1.3; player.dashTimer = 0.2; player.invuln = Math.max(player.invuln, 0.4);
+        spawnParticles(player.x, player.y, '#67e8f9', 10); playTone(460, 0.08, 'triangle', 0.04);
+      }
+
+      function usePotion() {
+        if (player.potions <= 0 || player.hp >= player.maxHp) return;
+        player.potions--; player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.4));
+        playTone(720, 0.1, 'sine', 0.05); showToast('Poção usada!', '#fda4af');
+      }
+
+      function getNearbyStall() {
+        for (const st of VILLAGE_STALLS) if (Math.hypot(player.x - st.x, player.y - st.y) < 105) return st;
+        return null;
+      }
+
+      function openModal(id) {
+        document.getElementById('more-menu').classList.add('hidden');
+        document.getElementById(id).classList.remove('hidden');
+        if (id === 'modal-shop') renderShop();
+        if (id === 'modal-forge') renderForge();
+        if (id === 'modal-bag') renderBag();
+        if (id === 'modal-class') renderClasses();
+        if (id === 'modal-bots') renderBotsModal();
+        if (id === 'modal-travel') renderTravelMap();
+      }
+
+      function interactNearbyStall() { const st = getNearbyStall(); if (st) openModal(st.modal); }
+
+      const joyZone = document.getElementById('joy-zone'), joyKnob = document.getElementById('joy-knob');
+      function setJoystick(cx, cy) {
+        const r = joyZone.getBoundingClientRect(), maxR = r.width * 0.36;
+        let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+        joyDx = dx / maxR; joyDy = dy / maxR;
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      }
+      function endJoy() { joyActiveId = null; joyDx = 0; joyDy = 0; joyKnob.style.transform = 'translate(0px, 0px)'; }
+      joyZone.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; if (t) { joyActiveId = t.identifier; setJoystick(t.clientX, t.clientY); } }, { passive: true });
+      joyZone.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === joyActiveId) { setJoystick(t.clientX, t.clientY); break; } }, { passive: true });
+      window.addEventListener('touchend', endJoy); window.addEventListener('touchcancel', endJoy);
+
+      window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase(); keys[k] = true;
+        if (k === ' ') { e.preventDefault(); holdAttack = true; doAttack(); }
+        else if (k === 'q') doSkill(1); else if (k === 'e') doSkill(2);
+        else if (k === 'shift') doDash(); else if (k === 'h') usePotion(); else if (k === 'f') interactNearbyStall();
+      });
+      window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); keys[k] = false; if (k === ' ') holdAttack = false; });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const wx = e.clientX + (player.x - viewW / 2), wy = e.clientY + (player.y - viewH / 2);
+        for (const st of VILLAGE_STALLS) {
+          if (Math.hypot(wx - st.x, wy - st.y) <= 60 && Math.hypot(player.x - st.x, player.y - st.y) <= 240) { openModal(st.modal); return; }
+        }
+        let picked = null, bestD = 62;
+        for (const m of [...bosses, ...mobs]) {
+          if (m.deadTimer > 0) continue;
+          const d = Math.hypot(m.x - wx, m.y - wy);
+          if (d <= Math.max(bestD, m.isBoss ? 72 : 48)) { bestD = d; picked = m; }
+        }
+        if (picked) {
+          if (player.level < ZONES[picked.zoneIdx].reqLevel) return showToast(`Nível ${ZONES[picked.zoneIdx].reqLevel} necessário!`, '#f87171');
+          lockedTarget = picked; holdAttack = true;
+          player.facing = Math.atan2(picked.y - player.y, picked.x - player.x);
+          showToast(`Alvo: ${picked.label} (Nv.${picked.level})`, '#fbbf24'); doAttack();
+        }
+      });
+
+      function renderShop() {
+        document.getElementById('shop-gold').textContent = `${player.gold}g`;
+        document.getElementById('shop-tab-buy').classList.toggle('text-amber-300', shopTab === 'buy');
+        document.getElementById('shop-tab-sell').classList.toggle('text-emerald-300', shopTab === 'sell');
+        const el = document.getElementById('shop-list');
+        if (shopTab === 'sell') {
+          const own = Object.keys(player.materials).filter(k => (player.materials[k] || 0) > 0);
+          if (!own.length) { el.innerHTML = '<div class="text-center text-slate-400 py-6">Nenhum material para vender ainda.</div>'; return; }
+          el.innerHTML = own.map(k => {
+            const md = MATERIAL_DEFS[k], qty = player.materials[k];
+            return `<div class="flex items-center justify-between gap-2 bg-slate-900/90 rounded-xl p-2.5 border rarity-${md.rarity}"><div class="flex items-center gap-2.5 min-w-0"><div class="w-10 h-10 p-1.5 rounded-lg bg-slate-950/80 border border-slate-700 shrink-0">${getItemIcon(k)}</div><div class="min-w-0"><div class="font-extrabold text-white truncate">${md.name} <span class="text-amber-300">x${qty}</span></div><div class="text-[10px] text-slate-300">${md.sell}g cada • Total ${md.sell * qty}g</div></div></div><div class="flex gap-1.5 shrink-0"><button data-s1="${k}" class="btn-game px-2 py-1.5 rounded-lg text-[10px] font-bold text-amber-300">1x</button><button data-sa="${k}" class="btn-game px-2 py-1.5 rounded-lg text-[10px] font-extrabold text-emerald-300">Tudo</button></div></div>`;
+          }).join('');
+          el.querySelectorAll('[data-s1]').forEach(b => b.onclick = () => { const k = b.dataset.s1; player.materials[k]--; player.gold += MATERIAL_DEFS[k].sell; saveGame(); updateHud(); renderShop(); });
+          el.querySelectorAll('[data-sa]').forEach(b => b.onclick = () => { const k = b.dataset.sa; player.gold += player.materials[k] * MATERIAL_DEFS[k].sell; player.materials[k] = 0; saveGame(); updateHud(); renderShop(); });
+          return;
+        }
+        const items = [
+          { id: 'pot', icon: 'potion', rarity: 'comum', name: 'Poção de Vida (+1)', cost: 80, dur: 'Instantâneo', desc: 'Recupera 40% do HP máximo', run: () => { player.potions++; } },
+          { id: 'xp15', icon: 'xp15', rarity: 'incomum', name: 'Boost XP 1.5x', cost: 650, dur: '5 min', desc: '+50% XP por 300 segundos', run: () => { player.boosts.xp15 += 300; } },
+          { id: 'xp25', icon: 'xp25', rarity: 'raro', name: 'Boost XP 2.5x', cost: 1500, dur: '5 min', desc: '2.5x XP por 300 segundos', run: () => { player.boosts.xp25 += 300; } },
+          { id: 'drop', icon: 'drop', rarity: 'epico', name: 'Sorte de Drop +60%', cost: 1200, dur: '5 min', desc: 'Mais itens e materiais por 5 min', run: () => { player.boosts.drop += 300; } },
+          { id: 'fury', icon: 'fury', rarity: 'epico', name: 'Fúria ATK/SPD', cost: 1100, dur: '5 min', desc: '+25% Dano e ataque rápido por 5 min', run: () => { player.boosts.fury += 300; } },
+          { id: 'blade', icon: 'arma', rarity: 'raro', name: 'Lâmina da Alvorada', cost: 950, dur: 'Raro', desc: 'Arma Rara +1 com crítico e lifesteal', run: () => player.bag.unshift({ id: Date.now() + Math.random(), slot: 'arma', rarity: 'raro', rarityLabel: 'Raro', color: '#60a5fa', css: 'rarity-raro', plus: 1, name: 'Lâmina da Alvorada', atk: 28, def: 5, hp: 20, crit: 5, lifesteal: 2.5, cdr: 3 }) }
+        ];
+        el.innerHTML = items.map(it => `<div class="flex items-center justify-between gap-2.5 bg-slate-900/90 rounded-xl p-2.5 border rarity-${it.rarity}"><div class="flex items-center gap-2.5 min-w-0"><div class="w-10 h-10 p-1.5 rounded-xl bg-slate-950/80 border border-slate-700 shrink-0">${getItemIcon(it.icon)}</div><div class="min-w-0"><div class="font-extrabold text-white truncate">${it.name} <span class="text-[10px] text-cyan-300">• ${it.dur}</span></div><div class="text-[10px] text-slate-300">${it.desc}</div></div></div><button data-buy="${it.id}" class="btn-game px-3 py-1.5 rounded-lg font-extrabold text-amber-300 shrink-0">${it.cost}g</button></div>`).join('');
+        el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
+          const it = items.find(x => x.id === b.dataset.buy);
+          if (player.gold < it.cost) return showToast('Ouro insuficiente!', '#f87171');
+          player.gold -= it.cost; it.run(); saveGame(); updateHud(); renderShop(); showToast(`Comprou ${it.name}`, '#4ade80');
+        });
+      }
+
+      function renderForge() {
+        document.getElementById('forge-tab-upgrade').classList.toggle('text-emerald-300', forgeTab === 'upgrade');
+        document.getElementById('forge-tab-craft').classList.toggle('text-amber-300', forgeTab === 'craft');
+        const list = document.getElementById('forge-list');
+        if (forgeTab === 'craft') {
+          list.innerHTML = CRAFT_RECIPES.map((rec, i) => {
+            const reqKeys = Object.keys(rec.req), okAll = player.gold >= rec.gold && reqKeys.every(k => (player.materials[k] || 0) >= rec.req[k]);
+            const chips = reqKeys.map(k => { const own = player.materials[k] || 0, need = rec.req[k]; return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/70 border ${own >= need ? 'border-emerald-500/40 text-emerald-300' : 'border-rose-500/40 text-rose-300'} text-[10px]"><span class="w-4 h-4 inline-flex">${getItemIcon(k)}</span>${MATERIAL_DEFS[k].name}: ${own}/${need}</span>`; }).join('');
+            return `<div class="rounded-xl border p-2.5 rarity-${rec.rarity} bg-slate-900/80 space-y-2"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-10 h-10 p-1.5 rounded-lg bg-slate-950/80 border border-slate-700 shrink-0">${getItemIcon(rec.icon)}</div><div class="min-w-0"><div class="font-extrabold text-white truncate">${rec.name}</div><div class="text-[10px] text-slate-300">${rec.desc}</div></div></div><button data-cr="${i}" class="btn-game px-3 py-1.5 rounded-lg font-extrabold shrink-0 ${okAll ? 'text-emerald-300' : 'text-slate-500'}">${rec.gold ? `Criar (${rec.gold}g)` : 'Criar'}</button></div><div class="flex flex-wrap gap-1.5">${chips}</div></div>`;
+          }).join('');
+          list.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => {
+            const rec = CRAFT_RECIPES[Number(b.dataset.cr)];
+            if (player.gold < rec.gold) return showToast('Ouro insuficiente!', '#f87171');
+            for (const k of Object.keys(rec.req)) if ((player.materials[k] || 0) < rec.req[k]) return showToast('Materiais insuficientes!', '#f87171');
+            player.gold -= rec.gold; for (const k of Object.keys(rec.req)) player.materials[k] -= rec.req[k];
+            rec.run(); saveGame(); updateHud(); renderForge(); showToast(`Criou ${rec.name}!`, '#4ade80');
+          });
+          return;
+        }
+        const entries = [];
+        for (const s of SLOTS) if (player.equipment[s]) entries.push({ label: s, item: player.equipment[s] });
+        player.bag.forEach(it => entries.push({ label: 'Mochila', item: it }));
+        if (!entries.length) { list.innerHTML = '<div class="text-slate-400">Sem itens para aprimorar.</div>'; return; }
+        list.innerHTML = entries.map((en, i) => {
+          const it = en.item, plus = it.plus || 0, cost = 30 * (plus + 1), chance = Math.max(25, 92 - plus * 11);
+          return `<div class="flex items-center justify-between gap-2 rounded-xl border p-2.5 rarity-${it.rarity} bg-slate-900/70"><div class="flex items-center gap-2 min-w-0"><div class="w-9 h-9 p-1 rounded-lg bg-slate-950/80 border border-slate-700 shrink-0">${getItemIcon(it.slot)}</div><div class="min-w-0"><div class="font-bold truncate">${it.name} +${plus}</div><div class="text-[10px] text-slate-300">ATK ${it.atk || 0} • DEF ${it.def || 0} • ${chance}%</div></div></div><button data-up="${i}" class="btn-game px-3 py-1.5 rounded-lg font-extrabold text-emerald-300 shrink-0">${cost}g</button></div>`;
+        }).join('');
+        list.querySelectorAll('[data-up]').forEach(b => b.onclick = () => {
+          const it = entries[Number(b.dataset.up)].item, plus = it.plus || 0, cost = 30 * (plus + 1), chance = Math.max(25, 92 - plus * 11);
+          if (player.gold < cost) return showToast('Ouro insuficiente!', '#f87171');
+          player.gold -= cost;
+          if (Math.random() * 100 <= chance) { it.plus = plus + 1; showToast(`Sucesso! +${it.plus}`, '#4ade80'); }
+          else { if (plus >= 3) it.plus = plus - 1; showToast('Falhou na forja!', '#f87171'); }
+          computeStats(); saveGame(); updateHud(); renderForge();
+        });
+      }
+
+      function renderBag() {
+        document.getElementById('btn-auto-equip').textContent = `Auto-Equip: ${player.autoEquip ? 'ON' : 'OFF'}`;
+        document.getElementById('bag-stats').innerHTML = `<div class="bg-slate-800/70 rounded px-2 py-1"><b>ATK</b> ${player.atk}</div><div class="bg-slate-800/70 rounded px-2 py-1"><b>DEF</b> ${player.def}</div><div class="bg-slate-800/70 rounded px-2 py-1"><b>HP</b> ${player.maxHp}</div><div class="bg-slate-800/70 rounded px-2 py-1"><b>CRIT</b> ${player.crit}%</div><div class="bg-slate-800/70 rounded px-2 py-1"><b>LS</b> ${player.lifesteal}%</div><div class="bg-slate-800/70 rounded px-2 py-1"><b>CDR</b> ${player.cdr}%</div>`;
+        document.getElementById('equip-grid').innerHTML = SLOTS.map(s => {
+          const it = player.equipment[s];
+          if (!it) return `<div class="rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-[10px] text-slate-500 flex items-center gap-2"><div class="w-6 h-6 opacity-30">${getItemIcon(s)}</div>${s.toUpperCase()}</div>`;
+          return `<div class="rounded-xl border rarity-${it.rarity} bg-slate-900/80 p-2 text-[10px] flex items-center gap-2"><div class="w-7 h-7 p-0.5 rounded bg-slate-950/70 shrink-0">${getItemIcon(s)}</div><div class="min-w-0"><div class="font-bold truncate">${it.name} +${it.plus || 0}</div></div></div>`;
+        }).join('');
+        const bl = document.getElementById('bag-list');
+        bl.innerHTML = player.bag.length ? player.bag.map((it, i) => `<div class="flex items-center justify-between gap-2 rounded-xl border rarity-${it.rarity} bg-slate-900/75 p-2 text-[11px]"><div class="flex items-center gap-2 min-w-0"><div class="w-8 h-8 p-1 rounded bg-slate-950/70 shrink-0">${getItemIcon(it.slot)}</div><div class="min-w-0"><div class="font-bold truncate">${it.name} +${it.plus || 0}</div><div class="text-[10px] text-slate-300">ATK ${it.atk || 0} • DEF ${it.def || 0}</div></div></div><button data-eq="${i}" class="btn-game px-2 py-1 rounded font-bold shrink-0">Equipar</button></div>`).join('') : '<div class="text-slate-400 text-xs">Mochila vazia.</div>';
+        bl.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const i = Number(b.dataset.eq), it = player.bag[i], prev = player.equipment[it.slot]; player.equipment[it.slot] = it; player.bag.splice(i, 1); if (prev) player.bag.unshift(prev); computeStats(); saveGame(); renderBag(); updateHud(); });
+        const mEl = document.getElementById('bag-materials'), mk = Object.keys(player.materials).filter(k => (player.materials[k] || 0) > 0);
+        mEl.innerHTML = mk.length ? mk.map(k => `<div class="flex items-center gap-2 rounded-xl border rarity-${MATERIAL_DEFS[k].rarity} bg-slate-900/75 p-2 text-[10px]"><div class="w-7 h-7 p-0.5 rounded bg-slate-950/80 shrink-0">${getItemIcon(k)}</div><div class="min-w-0"><div class="font-bold truncate">${MATERIAL_DEFS[k].name}</div><div class="text-amber-300 font-extrabold">x${player.materials[k]}</div></div></div>`).join('') : '<div class="col-span-full text-[11px] text-slate-400">Nenhum material coletado ainda.</div>';
+      }
+
+      function renderClasses() {
+        document.getElementById('class-list').innerHTML = Object.entries(CLASSES).map(([k, c]) => `<div class="flex items-center justify-between bg-slate-800/75 rounded-xl p-3 border border-slate-700"><div><div class="font-extrabold" style="color:${c.color}">${c.name}</div><div class="text-[11px] text-slate-300">HP ${c.hp} • ATK ${c.atk} • DEF ${c.def}</div></div><button data-cls="${k}" class="btn-game px-3 py-1.5 rounded-lg font-bold">${player.classKey === k ? 'Ativa' : 'Trocar'}</button></div>`).join('');
+        document.querySelectorAll('[data-cls]').forEach(b => b.onclick = () => { player.classKey = b.dataset.cls; computeStats(); player.hp = player.maxHp; saveGame(); renderClasses(); updateHud(); showToast(`Classe: ${CLASSES[player.classKey].name}`, '#7dd3fc'); });
+      }
+
+      function renderBotsModal() {
+        document.getElementById('btn-bots-auto').textContent = autoHunt ? 'Ligado' : 'Ativar';
+        document.getElementById('bots-list').innerHTML = ZONES.map((z, i) => {
+          const locked = player.level < z.reqLevel;
+          const alive = mobs.filter(m => m.zoneIdx === i && m.deadTimer <= 0).length;
+          return `<div class="flex items-center justify-between gap-2 rounded-xl border border-slate-700/70 bg-slate-900/75 p-2.5"><div class="min-w-0"><div class="font-bold text-white truncate">${z.name} <span class="text-[10px] ${locked ? 'text-rose-400' : 'text-amber-300'}">${locked ? `Bloqueado (Nv.${z.reqLevel})` : z.rangeTxt}</span></div><div class="text-[10px] text-slate-300">Mobs: ${alive} • Boss: ${bosses[i].label}</div></div><button data-go="${i}" class="btn-game px-2.5 py-1 rounded-lg text-[11px] font-bold ${locked ? 'text-slate-500' : 'text-sky-300'}">${locked ? 'Nv.' + z.reqLevel : 'Ir'}</button></div>`;
+        }).join('');
+        document.querySelectorAll('[data-go]').forEach(btn => btn.onclick = () => {
+          const z = ZONES[Number(btn.dataset.go)];
+          if (player.level < z.reqLevel) return showToast(`Precisa de Nível ${z.reqLevel}!`, '#f87171');
+          player.x = z.x; player.y = z.y; lockedTarget = null; document.getElementById('modal-bots').classList.add('hidden');
+        });
+      }
+
+      function renderTravelMap() {
+        const tm = document.getElementById('world-travel-map'), tctx = tm.getContext('2d');
+        tctx.fillStyle = '#071b33'; tctx.fillRect(0, 0, tm.width, tm.height);
+        const sx = tm.width / WORLD_W, sy = tm.height / WORLD_H;
+        for (const br of BRIDGES) {
+          const a = ZONES[br.from], b = ZONES[br.to];
+          tctx.strokeStyle = player.level < br.reqLevel ? 'rgba(248,113,113,0.45)' : '#b45309';
+          tctx.lineWidth = 5; tctx.beginPath(); tctx.moveTo(a.x * sx, a.y * sy); tctx.lineTo(b.x * sx, b.y * sy); tctx.stroke();
+        }
+        const bc = { costa: '#22c55e', floresta: '#15803d', deserto: '#d97706', gelo: '#7dd3fc', vulcao: '#ef4444' };
+        ZONES.forEach((z, i) => {
+          const locked = player.level < z.reqLevel;
+          tctx.fillStyle = locked ? '#334155' : bc[z.biome];
+          tctx.beginPath(); tctx.arc(z.x * sx, z.y * sy, Math.max(14, z.r * sx), 0, Math.PI * 2); tctx.fill();
+          tctx.strokeStyle = locked ? '#f87171' : '#fff'; tctx.lineWidth = 2; tctx.stroke();
+          tctx.fillStyle = '#fff'; tctx.font = '800 10px Inter'; tctx.textAlign = 'center';
+          tctx.fillText(locked ? `🔒${z.reqLevel}` : `${i + 1}`, z.x * sx, z.y * sy + 3);
+        });
+        tctx.fillStyle = '#fef08a'; tctx.beginPath(); tctx.arc(player.x * sx, player.y * sy, 5, 0, Math.PI * 2); tctx.fill();
+        if (coop.remote) { tctx.fillStyle = '#818cf8'; tctx.beginPath(); tctx.arc(coop.remote.x * sx, coop.remote.y * sy, 5, 0, Math.PI * 2); tctx.fill(); }
+
+        const tl = document.getElementById('travel-list');
+        tl.innerHTML = ZONES.map((z, i) => {
+          const locked = player.level < z.reqLevel;
+          return `<button data-tp="${i}" class="btn-game px-3 py-1.5 rounded-lg text-[11px] font-bold flex justify-between ${locked ? 'opacity-65' : ''}"><span>${locked ? '🔒 ' : ''}${z.name}</span><span class="${locked ? 'text-rose-400' : 'text-amber-300'}">${locked ? `Req. Nv.${z.reqLevel}` : z.rangeTxt}</span></button>`;
+        }).join('');
+        tl.querySelectorAll('[data-tp]').forEach(btn => btn.onclick = () => {
+          const z = ZONES[Number(btn.dataset.tp)];
+          if (player.level < z.reqLevel) return showToast(`Nível ${z.reqLevel} necessário para ${z.name}!`, '#f87171');
+          player.x = z.safeCenter ? z.safeCenter.x : z.x; player.y = z.safeCenter ? z.safeCenter.y : z.y;
+          lockedTarget = null; holdAttack = false;
+          document.getElementById('modal-travel').classList.add('hidden');
+          saveGame(); updateHud(); showToast(`Viajou para ${z.name}!`, '#67e8f9');
+        });
+      }
+
+      function update(dt) {
+        worldTime += dt;
+        blockToastCd = Math.max(0, blockToastCd - dt);
+        for (const k of ['xp15', 'xp25', 'drop', 'fury']) if (player.boosts[k] > 0) player.boosts[k] = Math.max(0, player.boosts[k] - dt);
+        player.atkCd = Math.max(0, player.atkCd - dt); player.skill1Cd = Math.max(0, player.skill1Cd - dt);
+        player.skill2Cd = Math.max(0, player.skill2Cd - dt); player.dashCd = Math.max(0, player.dashCd - dt);
+        player.dashTimer = Math.max(0, player.dashTimer - dt); player.invuln = Math.max(0, player.invuln - dt);
+        player.swingTimer = Math.max(0, player.swingTimer - dt);
+
+        if (isInSafeVillage() && player.hp < player.maxHp) player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.16 * dt);
+        if (lockedTarget && lockedTarget.deadTimer > 0) { lockedTarget = null; holdAttack = false; }
+
+        let mx = joyDx, my = joyDy;
+        if (keys['w'] || keys['arrowup']) my -= 1; if (keys['s'] || keys['arrowdown']) my += 1;
+        if (keys['a'] || keys['arrowleft']) mx -= 1; if (keys['d'] || keys['arrowright']) mx += 1;
+
+        if ((autoHunt || holdAttack) && Math.hypot(mx, my) < 0.15) {
+          const t = lockedTarget || (autoHunt ? getNearestMob(620, { allowBosses: false, maxLevelDiff: 6 }) : null);
+          if (t) {
+            const ang = Math.atan2(t.y - player.y, t.x - player.x), dist = Math.hypot(t.x - player.x, t.y - player.y);
+            const ideal = CLASSES[player.classKey].projectile ? 190 : 48;
+            if (dist > ideal) { mx = Math.cos(ang); my = Math.sin(ang); }
+            if (dist < (CLASSES[player.classKey].projectile ? 330 : 120)) {
+              if (autoHunt && player.hp < player.maxHp * 0.45 && player.potions > 0) usePotion();
+              if (autoHunt && player.skill2Cd <= 0 && player.hp < player.maxHp * 0.85) doSkill(2);
+              if (autoHunt && player.skill1Cd <= 0) doSkill(1);
+              doAttack();
+            }
+          }
+        }
+
+        const mag = Math.hypot(mx, my);
+        if (player.dashTimer > 0) {
+          const nx = player.x + dashDirX * player.spd * 3.4 * dt, ny = player.y + dashDirY * player.spd * 3.4 * dt;
+          if (movePlayerWithCollision(nx, ny)) dashAfterimages.push({ x: player.x, y: player.y, life: 0.22, color: CLASSES[player.classKey].color });
+          else player.dashTimer = 0;
+        } else if (mag > 0.08) {
+          const nx = player.x + (mx / Math.max(1, mag)) * player.spd * dt;
+          const ny = player.y + (my / Math.max(1, mag)) * player.spd * dt;
+          movePlayerWithCollision(nx, ny);
+          player.facing = Math.atan2(my, mx); player.walkPhase += dt * 12;
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) particles.splice(i, 1); }
+        for (let i = dashAfterimages.length - 1; i >= 0; i--) { dashAfterimages[i].life -= dt; if (dashAfterimages[i].life <= 0) dashAfterimages.splice(i, 1); }
+        for (let i = skillWaves.length - 1; i >= 0; i--) { const w = skillWaves[i]; w.life -= dt; w.r += (w.maxR - w.r) * Math.min(1, dt * 12); if (w.life <= 0) skillWaves.splice(i, 1); }
+        for (let i = floatingTexts.length - 1; i >= 0; i--) { const f = floatingTexts[i]; f.y -= 34 * dt; f.life -= dt; if (f.life <= 0) floatingTexts.splice(i, 1); }
+
+        const safe = isInSafeVillage();
+        const authorMobs = !(coop.connected && coop.role === 'guest');
+        if (authorMobs) {
+          for (const m of mobs) {
+            if (m.deadTimer > 0) { m.deadTimer -= dt; if (m.deadTimer <= 0) m.hp = m.maxHp; continue; }
+            m.hitFlash = Math.max(0, m.hitFlash - dt); m.atkCd = Math.max(0, m.atkCd - dt);
+            const d = Math.hypot(player.x - m.x, player.y - m.y);
+            if (!safe && d < 260) {
+              const a = Math.atan2(player.y - m.y, player.x - m.x); m.facing = a;
+              if (d > 34) {
+                const tx = m.x + Math.cos(a) * m.spd * 0.72 * dt, ty = m.y + Math.sin(a) * m.spd * 0.72 * dt;
+                if (getZoneAt(tx, ty)) { m.x = tx; m.y = ty; m.animPhase += dt * 9; }
+              } else if (m.atkCd <= 0) {
+                m.atkCd = 1.25;
+                if (player.invuln <= 0) {
+                  player.hp -= Math.max(2, Math.round(m.atk - player.def * 0.4));
+                  if (player.hp <= 0) { player.hp = player.maxHp; player.x = 760; player.y = 1800; lockedTarget = null; showToast('Você caiu! Voltou para a Vila.', '#f87171'); }
+                }
+              }
+            } else m.animPhase += dt * 2.5;
+          }
+
+          for (const b of bosses) {
+            if (b.deadTimer > 0) { b.deadTimer -= dt; if (b.deadTimer <= 0) { b.hp = b.maxHp; b.x = b.homeX; b.y = b.homeY; b.telegraph = 0; } continue; }
+            b.hitFlash = Math.max(0, b.hitFlash - dt); b.atkCd = Math.max(0, b.atkCd - dt);
+            const d = Math.hypot(player.x - b.x, player.y - b.y);
+            if (b.telegraph > 0) {
+              b.telegraph -= dt;
+              if (b.telegraph <= 0 && b.chargeTarget) {
+                const a = Math.atan2(b.chargeTarget.y - b.y, b.chargeTarget.x - b.x);
+                b.x = Math.max(b.homeX - b.homeR, Math.min(b.homeX + b.homeR, b.x + Math.cos(a) * 140));
+                b.y = Math.max(b.homeY - b.homeR, Math.min(b.homeY + b.homeR, b.y + Math.sin(a) * 140));
+                if (Math.hypot(player.x - b.x, player.y - b.y) < 88 && player.invuln <= 0) {
+                  player.hp -= Math.max(8, Math.round(b.atk * 1.4 - player.def * 0.35));
+                  if (player.hp <= 0) { player.hp = player.maxHp; player.x = 760; player.y = 1800; lockedTarget = null; showToast('Você caiu diante do Boss!', '#f87171'); }
+                }
+                b.chargeTarget = null; b.atkCd = 2.0;
+              }
+            } else if (d < b.homeR + 20) {
+              const a = Math.atan2(player.y - b.y, player.x - b.x); b.facing = a;
+              if (d > 62) { b.x += Math.cos(a) * b.spd * 0.8 * dt; b.y += Math.sin(a) * b.spd * 0.8 * dt; b.animPhase += dt * 9; }
+              else if (b.atkCd <= 0) { b.telegraph = 0.55; b.chargeTarget = { x: player.x, y: player.y }; }
+            } else b.animPhase += dt * 2.5;
+          }
+        }
+
+        if (coop.connected) {
+          coop.syncTimer += dt;
+          if (coop.remote) coop.remote.swingTimer = Math.max(0, (coop.remote.swingTimer || 0) - dt);
+          if (coop.syncTimer >= 0.12) {
+            coop.syncTimer = 0;
+            sendCoop({
+              type: 'player', name: player.name, classKey: player.classKey, level: player.level,
+              x: player.x, y: player.y, hp: player.hp, maxHp: player.maxHp, facing: player.facing, swingTimer: player.swingTimer
+            });
+            if (coop.role === 'host') {
+              sendCoop({
+                type: 'world_sync',
+                mobs: mobs.map(m => [Math.round(m.x), Math.round(m.y), Math.max(0, Math.round(m.hp)), Number(m.deadTimer.toFixed(1))]),
+                bosses: bosses.map(b => [Math.round(b.x), Math.round(b.y), Math.max(0, Math.round(b.hp)), Number(b.deadTimer.toFixed(1))])
+              });
+            }
+          }
+        }
+
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const p = projectiles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+          let hit = false;
+          for (const m of [...bosses, ...mobs]) if (m.deadTimer <= 0 && Math.hypot(m.x - p.x, m.y - p.y) < (m.isBoss ? 44 : 22)) { dealDamageToMob(m, p.dmg, p.isCrit); hit = true; break; }
+          if (hit || p.life <= 0) projectiles.splice(i, 1);
+        }
+
+        for (let i = lootDrops.length - 1; i >= 0; i--) {
+          const d = lootDrops[i]; d.life -= dt;
+          if (Math.hypot(d.x - player.x, d.y - player.y) < 60) {
+            if (d.potion) { player.potions++; showToast('+1 Poção de Vida', '#fda4af'); }
+            else if (d.matKey) { player.materials[d.matKey] = (player.materials[d.matKey] || 0) + (d.qty || 1); pushDropFeed(`+${d.qty || 1} ${MATERIAL_DEFS[d.matKey].name}`, MATERIAL_DEFS[d.matKey].color, d.matKey); }
+            else if (d.item) {
+              const cur = player.equipment[d.item.slot];
+              if (player.autoEquip && itemPower(d.item) > itemPower(cur)) { if (cur) player.bag.unshift(cur); player.equipment[d.item.slot] = d.item; computeStats(); showToast(`Auto-equipou ${d.item.name}!`, d.item.color); }
+              else player.bag.unshift(d.item);
+            }
+            lootDrops.splice(i, 1); continue;
+          }
+          if (d.life <= 0) lootDrops.splice(i, 1);
+        }
+        updateHud();
+      }
+
+      function drawBridgesAndIslands(camX, camY) {
+        for (const br of BRIDGES) {
+          const a = ZONES[br.from], b = ZONES[br.to];
+          const ax = a.x - camX, ay = a.y - camY, bx = b.x - camX, by = b.y - camY;
+          const dist = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, bx - ax), locked = player.level < br.reqLevel;
+          ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, -br.width * 0.5 + 8, dist, br.width);
+          ctx.fillStyle = locked ? '#475569' : '#78350f'; ctx.fillRect(0, -br.width * 0.5, dist, br.width);
+          ctx.fillStyle = locked ? '#64748b' : '#b45309';
+          for (let px = 12; px < dist - 12; px += 18) ctx.fillRect(px, -br.width * 0.44, 13, br.width * 0.88);
+          ctx.strokeStyle = locked ? '#f87171' : '#fde68a'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(0, -br.width * 0.5); ctx.lineTo(dist, -br.width * 0.5); ctx.moveTo(0, br.width * 0.5); ctx.lineTo(dist, br.width * 0.5); ctx.stroke();
+          ctx.restore();
+        }
+        const biomePalette = {
+          costa: { sand: '#f4d89e', edge: '#15803d', mid: '#2f8f54', hi: '#4ade80' },
+          floresta: { sand: '#c7b28a', edge: '#0f3d26', mid: '#1b5e3a', hi: '#2e8b57' },
+          deserto: { sand: '#f5d08a', edge: '#9a3412', mid: '#d97706', hi: '#fbbf24' },
+          gelo: { sand: '#bae6fd', edge: '#0369a1', mid: '#7dd3fc', hi: '#f0f9ff' },
+          vulcao: { sand: '#3f1d1d', edge: '#1c0a0a', mid: '#4c1414', hi: '#991b1b' }
+        };
+        for (const z of ZONES) {
+          const sx = z.x - camX, sy = z.y - camY, pal = biomePalette[z.biome], foam = 34 + Math.sin(worldTime * 2.4 + z.x) * 4;
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.24)'; ctx.beginPath(); ctx.arc(sx, sy, z.r + foam, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = pal.sand; ctx.beginPath(); ctx.arc(sx, sy, z.r + 22, 0, Math.PI * 2); ctx.fill();
+          const g = ctx.createRadialGradient(sx - z.r * 0.22, sy - z.r * 0.22, z.r * 0.1, sx, sy, z.r);
+          g.addColorStop(0, pal.hi); g.addColorStop(0.65, pal.mid); g.addColorStop(1, pal.edge);
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, z.r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = player.level < z.reqLevel ? 'rgba(248,113,113,0.75)' : 'rgba(15,23,42,0.28)';
+          ctx.lineWidth = player.level < z.reqLevel ? 5 : 3; ctx.stroke();
+          if (player.level < z.reqLevel) {
+            ctx.font = '900 15px Inter'; ctx.textAlign = 'center'; ctx.fillStyle = '#fecaca';
+            ctx.fillText(`🔒 Requer Nível ${z.reqLevel}`, sx, sy - z.r + 42);
+          }
+        }
+      }
+
+      function render() {
+        const camX = player.x - viewW / 2, camY = player.y - viewH / 2;
+        const seaGrad = ctx.createLinearGradient(0, 0, viewW, viewH);
+        seaGrad.addColorStop(0, '#07223d'); seaGrad.addColorStop(0.5, '#0b3a5c'); seaGrad.addColorStop(1, '#061c33');
+        ctx.fillStyle = seaGrad; ctx.fillRect(0, 0, viewW, viewH);
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.14)'; ctx.lineWidth = 2;
+        const ws = 96, ox = -(Math.floor(camX) % ws), oy = -(Math.floor(camY) % ws);
+        for (let y = oy; y < viewH + ws; y += ws) {
+          for (let x = ox; x < viewW + ws; x += ws) {
+            const shift = Math.sin(worldTime * 1.6 + (x + camX) * 0.012 + (y + camY) * 0.008) * 12;
+            ctx.beginPath(); ctx.moveTo(x + shift, y); ctx.quadraticCurveTo(x + 24 + shift, y - 6, x + 48 + shift, y); ctx.stroke();
+          }
+        }
+        drawBridgesAndIslands(camX, camY);
+
+        const vx = ZONES[0].safeCenter.x - camX, vy = ZONES[0].safeCenter.y - camY;
+        ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(vx, vy, 200, 0, Math.PI * 2); ctx.fill();
+        const fl = Math.sin(worldTime * 15) * 3.5;
+        const glow = ctx.createRadialGradient(vx, vy, 4, vx, vy, 68 + fl);
+        glow.addColorStop(0, 'rgba(253,224,71,0.55)'); glow.addColorStop(0.5, 'rgba(249,115,22,0.25)'); glow.addColorStop(1, 'rgba(249,115,22,0)');
+        ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(vx, vy, 72 + fl, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.moveTo(vx - 11, vy + 6); ctx.quadraticCurveTo(vx - 4, vy - 18 - fl, vx, vy - 24 - fl); ctx.quadraticCurveTo(vx + 5, vy - 14 - fl, vx + 11, vy + 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(vx - 5, vy + 6); ctx.lineTo(vx, vy - 12 - fl * 0.6); ctx.lineTo(vx + 5, vy + 6); ctx.closePath(); ctx.fill();
+
+        for (const st of VILLAGE_STALLS) {
+          const sx = st.x - camX, sy = st.y - camY;
+          ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(sx, sy + 18, 32, 11, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#78350f'; ctx.fillRect(sx - 27, sy - 4, 54, 21);
+          ctx.fillStyle = st.roof; ctx.beginPath(); ctx.moveTo(sx - 34, sy - 4); ctx.lineTo(sx, sy - 28); ctx.lineTo(sx + 34, sy - 4); ctx.closePath(); ctx.fill();
+          ctx.font = '900 10px Inter'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#090d16';
+          ctx.strokeText(st.sign, sx, sy - 32); ctx.fillStyle = '#fef08a'; ctx.fillText(st.sign, sx, sy - 32);
+        }
+
+        for (const pr of props) {
+          const sx = pr.x - camX, sy = pr.y - camY;
+          if (sx < -60 || sy < -60 || sx > viewW + 60 || sy > viewH + 60) continue;
+          ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(sx + 4, sy + pr.r * 0.72, pr.r * 0.95, pr.r * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+          if (pr.kind === 'tree') {
+            if (pr.biome === 'deserto') { ctx.fillStyle = '#15803d'; ctx.beginPath(); ctx.roundRect(sx - 5, sy - pr.r * 0.9, 10, pr.r * 1.4, 5); ctx.fill(); }
+            else {
+              ctx.fillStyle = '#4a2c16'; ctx.fillRect(sx - 4, sy - 2, 8, pr.r * 0.85);
+              const cg = ctx.createRadialGradient(sx - pr.r * 0.25, sy - pr.r * 0.4, 2, sx, sy - 4, pr.r * 0.95);
+              if (pr.biome === 'gelo') { cg.addColorStop(0, '#e0f2fe'); cg.addColorStop(1, '#0369a1'); }
+              else if (pr.biome === 'vulcao') { cg.addColorStop(0, '#f97316'); cg.addColorStop(1, '#450a0a'); }
+              else { cg.addColorStop(0, '#4ade80'); cg.addColorStop(1, '#14532d'); }
+              ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(sx, sy - 5, pr.r * 0.88, 0, Math.PI * 2); ctx.fill();
+            }
+          } else {
+            ctx.fillStyle = pr.biome === 'gelo' ? '#7dd3fc' : '#64748b'; ctx.beginPath(); ctx.arc(sx, sy, pr.r * 0.72, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+
+        for (const d of lootDrops) {
+          const col = d.potion ? '#fb7185' : (d.matKey ? MATERIAL_DEFS[d.matKey].color : d.item.color);
+          ctx.fillStyle = 'rgba(15,23,42,0.88)'; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(d.x - camX, d.y - camY, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+
+        for (const b of bosses) {
+          const hx = b.homeX - camX, hy = b.homeY - camY;
+          ctx.save(); ctx.fillStyle = 'rgba(251,191,36,0.08)'; ctx.beginPath(); ctx.arc(hx, hy, b.homeR, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(251,191,36,0.65)'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]); ctx.beginPath(); ctx.arc(hx, hy, b.homeR, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+          if (b.deadTimer <= 0) drawMob(b, b.x - camX, b.y - camY);
+        }
+
+        const entities = [];
+        for (const m of mobs) if (m.deadTimer <= 0) entities.push({ y: m.y, kind: 'mob', ref: m });
+        if (coop.remote && performance.now() - coop.remote.lastSeen < 8000) entities.push({ y: coop.remote.y, kind: 'remote', ref: coop.remote });
+        entities.push({ y: player.y, kind: 'player', ref: player });
+        entities.sort((a, b) => a.y - b.y);
+        for (const ai of dashAfterimages) { ctx.save(); ctx.globalAlpha = Math.max(0, ai.life / 0.22) * 0.45; ctx.fillStyle = ai.color; ctx.beginPath(); ctx.ellipse(ai.x - camX, ai.y - camY - 4, 14, 19, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+        for (const w of skillWaves) { ctx.save(); ctx.globalAlpha = Math.max(0, w.life / 0.42); ctx.strokeStyle = w.color; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(w.x - camX, w.y - camY, w.r, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+        for (const ent of entities) {
+          if (ent.kind === 'player') drawCharacter(player, camX, camY, `${player.name} (${player.level})`, '#ffffff');
+          else if (ent.kind === 'remote') drawCharacter(ent.ref, camX, camY, `2P ${ent.ref.name} (${ent.ref.level})`, '#a5b4fc');
+          else drawMob(ent.ref, ent.ref.x - camX, ent.ref.y - camY);
+        }
+        for (const p of projectiles) { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x - camX, p.y - camY, 5.5, 0, Math.PI * 2); ctx.fill(); }
+        for (const pt of particles) { ctx.fillStyle = pt.color; ctx.fillRect(pt.x - camX - 2, pt.y - camY - 2, 4, 4); }
+        for (const ft of floatingTexts) { ctx.save(); ctx.globalAlpha = Math.max(0, ft.life / 0.72); ctx.font = ft.crit ? '900 14px Inter' : '800 11px Inter'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#090d16'; ctx.strokeText(ft.text, ft.x - camX, ft.y - camY); ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x - camX, ft.y - camY); ctx.restore(); }
+      }
+
+      function drawCharacter(ch, camX, camY, label, labelColor) {
+        const c = CLASSES[ch.classKey] || CLASSES.guerreiro, sx = ch.x - camX, sy = ch.y - camY;
+        const phase = ch.walkPhase || 0, step = Math.sin(phase) * 5, bob = Math.abs(Math.sin(phase)) * -2;
+        const aimX = Math.cos(ch.facing || 0), aimY = Math.sin(ch.facing || 0);
+        ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.beginPath(); ctx.ellipse(sx, sy + 18, 17, 6.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(sx - 5, sy + 7); ctx.lineTo(sx - 5, sy + 17 + step); ctx.moveTo(sx + 5, sy + 7); ctx.lineTo(sx + 5, sy + 17 - step); ctx.stroke();
+        ctx.fillStyle = c.cloak; ctx.beginPath(); ctx.moveTo(sx - 12, sy - 9 + bob); ctx.quadraticCurveTo(sx - aimX * 16, sy + 8 + bob, sx - 16, sy + 15 + bob); ctx.lineTo(sx + 16, sy + 15 + bob); ctx.quadraticCurveTo(sx - aimX * 16, sy + 8 + bob, sx + 12, sy - 9 + bob); ctx.closePath(); ctx.fill();
+        const g = ctx.createLinearGradient(sx, sy - 12 + bob, sx, sy + 11 + bob); g.addColorStop(0, '#cbd5e1'); g.addColorStop(0.5, '#475569'); g.addColorStop(1, '#1e293b');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(sx - 11, sy - 11 + bob, 22, 20, 6); ctx.fill();
+        ctx.strokeStyle = (ch.invuln || 0) > 0 ? '#67e8f9' : '#090d16'; ctx.lineWidth = 2.2; ctx.stroke();
+        const hy = sy - 19 + bob;
+        ctx.fillStyle = '#f5cfa0'; ctx.beginPath(); ctx.arc(sx, hy, 9.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(sx, hy - 1.5, 9.8, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+        const sw = ch.swingTimer || 0, ang = (ch.facing || 0) + (sw > 0 ? Math.sin((0.18 - sw) * 28) * 1.1 : 0);
+        ctx.save(); ctx.translate(sx + Math.cos(ang) * 10, sy + bob + Math.sin(ang) * 10); ctx.rotate(ang);
+        ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.moveTo(4, -3); ctx.lineTo(26, -2.5); ctx.lineTo(32, 0); ctx.lineTo(26, 2.5); ctx.lineTo(4, 3); ctx.closePath(); ctx.fill(); ctx.restore();
+        ctx.font = '900 10px Inter'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#090d16';
+        ctx.strokeText(label, sx, sy - 35 + bob); ctx.fillStyle = labelColor; ctx.fillText(label, sx, sy - 35 + bob);
+        if (ch.maxHp) {
+          const pct = Math.max(0, Math.min(1, ch.hp / ch.maxHp));
+          ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(sx - 20, sy - 29 + bob, 40, 4);
+          ctx.fillStyle = '#4ade80'; ctx.fillRect(sx - 20, sy - 29 + bob, 40 * pct, 4);
+        }
+      }
+
+      function drawMob(m, sx, sy) {
+        if (sx < -110 || sy < -110 || sx > viewW + 110 || sy > viewH + 110) return;
+        const sc = m.isBoss ? 1.95 : (m.isAlpha ? 1.38 : 1), bob = Math.sin(m.animPhase) * 2.5;
+        const col = m.hitFlash > 0 ? '#ffffff' : m.color, dir = Math.cos(m.facing) >= 0 ? 1 : -1;
+        ctx.save(); ctx.translate(sx, sy);
+        if (m === lockedTarget) { ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, 15 * sc, 24 * sc, 9.5 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath(); ctx.ellipse(0, 15 * sc, 19 * sc, 7.2 * sc, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.scale(dir * sc, sc); ctx.strokeStyle = '#090d16'; ctx.lineWidth = 2; ctx.fillStyle = col;
+        if (m.key === 'caranguejo') { ctx.beginPath(); ctx.arc(-18, -8 + bob, 6.5, 0, Math.PI * 2); ctx.arc(18, -8 + bob, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.ellipse(0, bob, 15, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else if (m.key === 'rato') { ctx.beginPath(); ctx.ellipse(-1, 1 + bob, 14, 9.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(10, -4 + bob); ctx.lineTo(22, 1 + bob); ctx.lineTo(10, 6 + bob); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+        else if (m.key === 'cobra') { ctx.strokeStyle = col; ctx.lineWidth = 8.5; ctx.beginPath(); ctx.moveTo(-20, 5 + bob); ctx.quadraticCurveTo(-8, -9 + bob, 4, 4 + bob); ctx.stroke(); }
+        else { ctx.beginPath(); ctx.roundRect(-17, -15 + bob, 34, 28, 11); ctx.fill(); ctx.stroke(); }
+        ctx.restore();
+        ctx.font = '800 10px Inter'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#090d16';
+        const tag = m.isBoss ? `BOSS ${m.label} Nv.${m.level}` : `${m.label} Nv.${m.level}`;
+        ctx.strokeText(tag, 0, -34 * sc + bob); ctx.fillStyle = (m.isBoss || m.isAlpha) ? '#fde047' : '#fff'; ctx.fillText(tag, 0, -34 * sc + bob);
+        const bw = 42 * sc, pct = Math.max(0, Math.min(1, m.hp / m.maxHp));
+        ctx.fillStyle = 'rgba(15,23,42,0.88)'; ctx.fillRect(-bw / 2, -27 * sc + bob, bw, 5);
+        ctx.fillStyle = m.isBoss || m.isAlpha ? '#f59e0b' : '#ef4444'; ctx.fillRect(-bw / 2, -27 * sc + bob, bw * pct, 5);
+        ctx.restore();
+      }
+
+      function drawMinimap() {
+        const mw = minimap.width, mh = minimap.height, radarRadius = 760, scale = Math.min(mw, mh) / (radarRadius * 2);
+        mctx.fillStyle = '#061a30'; mctx.fillRect(0, 0, mw, mh);
+        const cx = mw / 2, cy = mh / 2;
+        for (const br of BRIDGES) {
+          const a = ZONES[br.from], b = ZONES[br.to];
+          mctx.strokeStyle = '#b45309'; mctx.lineWidth = 4;
+          mctx.beginPath(); mctx.moveTo(cx + (a.x - player.x) * scale, cy + (a.y - player.y) * scale);
+          mctx.lineTo(cx + (b.x - player.x) * scale, cy + (b.y - player.y) * scale); mctx.stroke();
+        }
+        const bc = { costa: '#22c55e', floresta: '#15803d', deserto: '#d97706', gelo: '#7dd3fc', vulcao: '#ef4444' };
+        for (const z of ZONES) {
+          mctx.fillStyle = bc[z.biome]; mctx.globalAlpha = 0.45;
+          mctx.beginPath(); mctx.arc(cx + (z.x - player.x) * scale, cy + (z.y - player.y) * scale, z.r * scale, 0, Math.PI * 2); mctx.fill();
+        }
+        mctx.globalAlpha = 1;
+        for (const m of mobs) {
+          if (m.deadTimer > 0) continue;
+          const mx = cx + (m.x - player.x) * scale, my = cy + (m.y - player.y) * scale;
+          if (mx < 0 || my < 0 || mx > mw || my > mh) continue;
+          mctx.fillStyle = m.isAlpha ? '#facc15' : '#fb7185'; mctx.fillRect(mx - 1.8, my - 1.8, 3.6, 3.6);
+        }
+        for (const b of bosses) {
+          if (b.deadTimer > 0) continue;
+          const bx = cx + (b.x - player.x) * scale, by = cy + (b.y - player.y) * scale;
+          if (bx < 0 || by < 0 || bx > mw || by > mh) continue;
+          mctx.fillStyle = '#fbbf24'; mctx.beginPath(); mctx.arc(bx, by, 3.8, 0, Math.PI * 2); mctx.fill();
+        }
+        if (coop.remote) {
+          const rx = cx + (coop.remote.x - player.x) * scale, ry = cy + (coop.remote.y - player.y) * scale;
+          mctx.fillStyle = '#818cf8'; mctx.beginPath(); mctx.arc(rx, ry, 3.6, 0, Math.PI * 2); mctx.fill();
+        }
+        mctx.fillStyle = '#ffffff'; mctx.beginPath(); mctx.arc(cx, cy, 3.5, 0, Math.PI * 2); mctx.fill();
+      }
+
+      function updateHud() {
+        const z = currentZone();
+        document.getElementById('hud-class-badge').textContent = CLASSES[player.classKey].name;
+        document.getElementById('hud-level').textContent = `Nv. ${player.level}`;
+        document.getElementById('hud-gold').textContent = `${player.gold}g`;
+        document.getElementById('hud-hp-text').textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
+        document.getElementById('hud-hp-bar').style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+        document.getElementById('hud-xp-text').textContent = `${player.xp}/${player.xpNext}`;
+        document.getElementById('hud-xp-bar').style.width = `${Math.max(0, (player.xp / player.xpNext) * 100)}%`;
+        document.getElementById('hud-area-badge').textContent = `${z.name} • ${isInSafeVillage() ? 'Seguro' : z.rangeTxt}`;
+        document.getElementById('hud-potions').textContent = player.potions;
+        document.getElementById('quest-reward').textContent = `${ZONES[player.quest.zoneIdx].name.split(' ')[0]}: ${player.quest.progress}/${player.quest.target}`;
+        const bs = [];
+        if (player.boosts.xp15 > 0) bs.push(`XP1.5x ${Math.ceil(player.boosts.xp15)}s`);
+        if (player.boosts.xp25 > 0) bs.push(`XP2.5x ${Math.ceil(player.boosts.xp25)}s`);
+        if (player.boosts.drop > 0) bs.push(`DROP ${Math.ceil(player.boosts.drop)}s`);
+        if (player.boosts.fury > 0) bs.push(`FÚRIA ${Math.ceil(player.boosts.fury)}s`);
+        document.getElementById('hud-boosts').innerHTML = bs.map(t => `<span class="px-1 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">${t}</span>`).join('');
+        const st = getNearbyStall(), bi = document.getElementById('btn-interact');
+        bi.classList.toggle('hidden', !st); if (st) bi.textContent = `F • ${st.sign}`;
+      }
+
+      minimap.onclick = () => openModal('modal-travel');
+      document.getElementById('btn-menu').onclick = (e) => { e.stopPropagation(); document.getElementById('more-menu').classList.toggle('hidden'); };
+      window.addEventListener('click', (e) => { const m = document.getElementById('more-menu'); if (!m.classList.contains('hidden') && !m.contains(e.target) && e.target !== document.getElementById('btn-menu')) m.classList.add('hidden'); });
+      document.getElementById('btn-coop').onclick = () => openModal('modal-coop');
+      document.getElementById('btn-coop-hud').onclick = () => openModal('modal-coop');
+      document.getElementById('btn-coop-create').onclick = createCoopRoom;
+      document.getElementById('btn-coop-join').onclick = joinCoopRoom;
+      document.getElementById('btn-coop-disconnect').onclick = disconnectCoop;
+      document.getElementById('btn-coop-copy').onclick = () => {
+        try {
+          const inp = document.createElement('input'); inp.value = coop.roomCode; document.body.appendChild(inp); inp.select();
+          document.execCommand('copy'); document.body.removeChild(inp); showToast('Código copiado!', '#4ade80');
+        } catch (_e) {}
+      };
+      document.getElementById('btn-bots').onclick = () => openModal('modal-bots');
+      document.getElementById('btn-travel').onclick = () => openModal('modal-travel');
+      document.getElementById('btn-bag').onclick = () => openModal('modal-bag');
+      document.getElementById('btn-shop').onclick = () => { shopTab = 'buy'; openModal('modal-shop'); };
+      document.getElementById('shop-tab-buy').onclick = () => { shopTab = 'buy'; renderShop(); };
+      document.getElementById('shop-tab-sell').onclick = () => { shopTab = 'sell'; renderShop(); };
+      document.getElementById('btn-forge').onclick = () => { forgeTab = 'upgrade'; openModal('modal-forge'); };
+      document.getElementById('forge-tab-upgrade').onclick = () => { forgeTab = 'upgrade'; renderForge(); };
+      document.getElementById('forge-tab-craft').onclick = () => { forgeTab = 'craft'; renderForge(); };
+      document.getElementById('btn-class').onclick = () => openModal('modal-class');
+      document.getElementById('btn-sound').onclick = (e) => { soundOn = !soundOn; e.currentTarget.textContent = `Som: ${soundOn ? 'ON' : 'OFF'}`; };
+      document.getElementById('btn-auto').onclick = (e) => { autoHunt = !autoHunt; e.currentTarget.textContent = autoHunt ? 'AUTO ATK: ON' : 'AUTO ATK'; showToast(autoHunt ? 'Auto-Ataque ativo!' : 'Auto-Ataque desligado', '#4ade80'); };
+      document.getElementById('btn-bots-auto').onclick = () => { document.getElementById('btn-auto').click(); renderBotsModal(); };
+      document.getElementById('btn-interact').onclick = interactNearbyStall;
+      document.getElementById('btn-potion').onclick = usePotion; document.getElementById('btn-dash').onclick = doDash;
+      document.getElementById('btn-skill1').onclick = () => doSkill(1); document.getElementById('btn-skill2').onclick = () => doSkill(2);
+      document.getElementById('btn-attack').onclick = () => { holdAttack = true; doAttack(); };
+      document.getElementById('btn-auto-equip').onclick = () => { player.autoEquip = !player.autoEquip; saveGame(); renderBag(); };
+      document.getElementById('btn-sell-trash').onclick = () => { let s = 0; player.bag = player.bag.filter(i => i.rarity === 'comum' ? (s += 15, false) : true); player.gold += s; saveGame(); renderBag(); updateHud(); showToast(s ? `Vendeu comuns (+${s}g)` : 'Sem comuns', '#fde68a'); };
+      document.getElementById('btn-save-p1').onclick = () => { player.presets[1] = JSON.parse(JSON.stringify(player.equipment)); saveGame(); showToast('Set 1 salvo'); };
+      document.getElementById('btn-load-p1').onclick = () => { if (player.presets[1]) { player.equipment = JSON.parse(JSON.stringify(player.presets[1])); computeStats(); renderBag(); } };
+      document.getElementById('btn-save-p2').onclick = () => { player.presets[2] = JSON.parse(JSON.stringify(player.equipment)); saveGame(); showToast('Set 2 salvo'); };
+      document.getElementById('btn-load-p2').onclick = () => { if (player.presets[2]) { player.equipment = JSON.parse(JSON.stringify(player.presets[2])); computeStats(); renderBag(); } };
+      document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => document.getElementById(b.getAttribute('data-close')).classList.add('hidden'));
+      document.getElementById('btn-reload-safe').onclick = () => location.reload();
+
+      window.addEventListener('error', (ev) => { document.getElementById('fatal-error-text').textContent = ev.message || 'Erro inesperado'; document.getElementById('fatal-error').classList.remove('hidden'); });
+
+      loadGame();
+      document.getElementById('coop-name').value = player.name || 'Jogador';
+      computeStats(); initProps(); spawnMobs(); updateHud(); setCoopStatus('Offline (Solo)', 'text-amber-300');
+      setInterval(saveGame, 12000);
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+        try { update(dt); render(); drawMinimap(); }
+        catch (e) { document.getElementById('fatal-error-text').textContent = e && e.stack ? e.stack : String(e); document.getElementById('fatal-error').classList.remove('hidden'); return; }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
+```
